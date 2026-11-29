@@ -514,6 +514,12 @@ def generate_script(sid: str, db: Session = Depends(get_db), actor: Actor = Depe
         if st.state in (S.DISCOVERED.value, S.RESEARCHING.value, S.FACT_CHECK_PENDING.value):
             return _submit(st, actor, stop_at=S.SCRIPT_APPROVED_FOR_RENDER.value)
         raise HTTPException(409, f"Sinh script mới chỉ ở SCRIPT_DRAFT (hiện {st.state})")
+    from ..services import web_claude as wc
+
+    if wc.on(st):  # Claude web: không gọi API — soạn prompt để chủ kênh dán vào claude.ai
+        req = wc.request(db, st)
+        db.commit()
+        return {"qa_passed": False, "waiting_web": True, "web_request": wc.ser(db, req)}
     try:
         res = script_job(db, st, Providers())
     except GateBlocked as e:
@@ -727,6 +733,72 @@ def thumbnail_regenerate(sid: str, body: ThumbRegenIn = Body(default=ThumbRegenI
                         ctr_pct=m.get("ctr_pct"), impressions=m.get("impressions"))
     db.commit()
     return res
+
+
+# ------------------------------------------------------------------ Claude web (chủ kênh dán prompt vào claude.ai)
+
+@app.get("/api/claude-web")
+def claude_web_list(db: Session = Depends(get_db), actor: Actor = Depends(current_actor)):
+    """Video đang chờ bài từ Claude web (kèm prompt) + 20 lần dán gần nhất."""
+    from ..models import WebScriptRequest
+    from ..services import web_claude as wc
+
+    s = get_settings()
+    done = list(db.scalars(select(WebScriptRequest).where(WebScriptRequest.status != "waiting")
+                           .order_by(WebScriptRequest.created_at.desc()).limit(20)))
+    return {"enabled": wc.on(), "mode": s.script_writer, "is_demo": s.is_demo, "telegram": bool(s.telegram_bot_token and s.allowed_chat_ids),
+            "claude_url": wc.CLAUDE_URL, "waiting": [wc.ser(db, r, with_prompt=True) for r in wc.waiting(db)],
+            "recent": [wc.ser(db, r) for r in done]}
+
+
+class ClaudeWebAnswerIn(BaseModel):
+    text: str = Field(..., min_length=1, max_length=400_000)
+
+
+@app.post("/api/claude-web/{rid}/answer")
+def claude_web_answer(rid: str, body: ClaudeWebAnswerIn, db: Session = Depends(get_db), actor: Actor = Depends(current_actor)):
+    """Chủ kênh dán câu trả lời của Claude web → lưu kịch bản, làm video tiếp."""
+    from ..models import WebScriptRequest
+    from ..services import web_claude as wc
+
+    req = db.get(WebScriptRequest, rid)
+    if req is None:
+        raise HTTPException(404, "Không tìm thấy yêu cầu")
+    try:
+        return wc.submit(db, req, body.text, actor=actor.name, via="web")
+    except wc.AnswerError as e:
+        raise HTTPException(400, str(e)) from None
+
+
+@app.post("/api/claude-web/{rid}/cancel")
+def claude_web_cancel(rid: str, db: Session = Depends(get_db), actor: Actor = Depends(require_owner)):
+    """Huỷ yêu cầu (vd. muốn để Claude API viết): video quay về chạy lại theo cài đặt hiện tại."""
+    from ..models import WebScriptRequest
+    from ..services import web_claude as wc
+
+    req = db.get(WebScriptRequest, rid)
+    if req is None or req.status != "waiting":
+        raise HTTPException(404, "Không có yêu cầu đang chờ")
+    wc.cancel(db, req, actor.name)
+    st = db.get(Story, req.story_id)
+    st.blockers = [b for b in (st.blockers or []) if not b.startswith(wc.WAIT_NOTE)]
+    db.commit()
+    return {"ok": True}
+
+
+@app.post("/api/stories/{sid}/claude-web")
+def claude_web_request(sid: str, db: Session = Depends(get_db), actor: Actor = Depends(current_actor)):
+    """Soạn (lại) prompt Claude web cho video đang ở bước kịch bản, kể cả khi đang dùng Claude API."""
+    from ..services import web_claude as wc
+
+    st = get_story(db, sid)
+    if st.state not in (S.SCRIPT_DRAFT.value, S.NEEDS_REVIEW.value):
+        raise HTTPException(409, f"Chỉ soạn prompt ở bước kịch bản (hiện {st.state})")
+    if st.is_demo:
+        raise HTTPException(409, "Video DEMO dùng bộ viết DEMO")
+    req = wc.request(db, st)
+    db.commit()
+    return wc.ser(db, req, with_prompt=True)
 
 
 class TitlePickIn(BaseModel):
@@ -1148,6 +1220,10 @@ def telegram_webhook(update: dict = Body(...), x_telegram_bot_api_secret_token: 
         raise HTTPException(403)
     if "callback_query" in update:
         return handle_callback(db, update["callback_query"], get_telegram())
+    if "message" in update:  # câu trả lời Claude web chủ kênh dán cho bot
+        from ..services.web_claude import handle_message
+
+        return handle_message(db, update["message"], get_telegram())
     return {"ok": True}
 
 

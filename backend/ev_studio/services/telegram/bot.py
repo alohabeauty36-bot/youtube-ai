@@ -21,6 +21,8 @@ class TelegramClient(Protocol):
     def send(self, chat_id: str, text: str, buttons: list[list[dict]], photo: Path | None = None) -> str: ...
     def answer_callback(self, callback_id: str, text: str) -> None: ...
     def get_updates(self, offset: int | None) -> list[dict]: ...
+    def send_document(self, chat_id: str, path: Path, caption: str = "") -> str: ...
+    def download_file(self, file_id: str) -> bytes: ...
 
 
 class RealTelegramClient:
@@ -69,11 +71,28 @@ class RealTelegramClient:
     def answer_callback(self, callback_id, text):
         self._call("answerCallbackQuery", {"callback_query_id": callback_id, "text": text[:190]})
 
+    def send_document(self, chat_id, path: Path, caption: str = "") -> str:
+        with open(path, "rb") as f:
+            res = self._call("sendDocument", data={"chat_id": chat_id, "caption": caption[:1024]},
+                             files={"document": (path.name, f, "text/plain")})
+        return str(res["message_id"])
+
+    def download_file(self, file_id: str) -> bytes:
+        """Tải file chủ kênh gửi cho bot (vd. câu trả lời Claude web dạng .txt)."""
+        info = self._call("getFile", {"file_id": file_id})
+        try:
+            r = self.client.get(f"{self._base.replace('/bot', '/file/bot', 1)}/{info['file_path']}")
+            r.raise_for_status()
+        except httpx.HTTPError as e:
+            raise RetryableError(f"Telegram tải file lỗi: {type(e).__name__}") from None
+        return r.content
+
     POLL_SECONDS = 25
 
     def get_updates(self, offset):
         # long-poll: Telegram giữ kết nối tối đa POLL_SECONDS → chờ đọc dư 20 giây để mạng chậm không bị tính là lỗi
-        return self._call("getUpdates", {"offset": offset, "timeout": self.POLL_SECONDS, "allowed_updates": ["callback_query"]},
+        return self._call("getUpdates", {"offset": offset, "timeout": self.POLL_SECONDS,
+                                         "allowed_updates": ["callback_query", "message"]},
                           timeout=self.POLL_SECONDS + 20)
 
 
@@ -98,6 +117,13 @@ class DemoTelegramClient:
 
     def answer_callback(self, callback_id, text):
         self.answers.append(text)
+
+    def send_document(self, chat_id, path, caption=""):
+        return self.send(chat_id, f"[file {Path(path).name}] {caption}", [])
+
+    def download_file(self, file_id):
+        p = Path(file_id)  # DEMO: file_id là đường dẫn file trên máy
+        return p.read_bytes() if p.exists() else b""
 
     def get_updates(self, offset):
         return []

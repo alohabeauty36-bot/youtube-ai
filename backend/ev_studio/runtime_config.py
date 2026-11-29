@@ -56,6 +56,11 @@ FIELDS: list[ConfigField] = [
     ConfigField("public_base_url", "Địa chỉ truy cập ứng dụng", "mode", "text",
                 help="Dùng cho link xem trước trong Telegram và OAuth redirect. Chạy máy cá nhân: http://localhost:8010",
                 placeholder="http://localhost:8010"),
+    ConfigField("script_writer", "Ai viết kịch bản (bài luận)", "anthropic", "select", ("claude_web", "api"),
+                "claude_web (mặc định): app soạn sẵn prompt, gửi lên trang 'Claude web' của app và Telegram; bạn dán vào "
+                "claude.ai (gói Claude Pro/Free trên web), rồi dán câu trả lời lại vào app hoặc gửi cho bot Telegram → app tự "
+                "làm video tiếp. Không tốn tiền API cho bước viết, nhưng video chờ tới khi bạn dán bài. "
+                "api: Claude API tự viết, chạy tự động hoàn toàn."),
     ConfigField("anthropic_api_key", "Anthropic API key", "anthropic", "secret",
                 help="Tạo tại console.anthropic.com → API Keys. Gói Claude trên web KHÔNG bao gồm quyền API.", placeholder="sk-ant-…"),
     ConfigField("anthropic_model", "Model", "anthropic", "text", help="Bấm 'Kiểm tra' để xem danh sách model tài khoản được dùng.",

@@ -23,6 +23,7 @@ export function NextSteps({ s, reload, compact = false }: { s: any; reload: () =
     setErr(null);
     if (st.action === "settings") { location.href = `/settings/#${st.tab || "mode"}`; return; }
     if (st.action === "editor") { location.href = `/story/?id=${s.id}`; return; }
+    if (st.action === "claude_web") { location.href = `/claude-web/?story=${s.id}`; return; }
     if (st.action === "dismiss" && !confirm(`Bỏ video "${s.topic}"? Tin này sẽ không được chọn lại.`)) return;
     setBusy(st.action);
     try {

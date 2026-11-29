@@ -61,7 +61,7 @@ Giữ nguyên: cấu hình và key đã nhập, **sổ cái ngân sách** (tiề
 
 **Truy cập:** khi mở trên chính máy chạy ứng dụng (127.0.0.1), bạn không cần mật khẩu. Khi truy cập từ máy khác, ứng dụng yêu cầu mật khẩu chủ kênh hoặc biên tập viên. Nếu ứng dụng nằm sau reverse proxy, các request có header proxy **không** được tin là truy cập cục bộ.
 
-**Dành cho lập trình viên:** `make test` chạy 248 test. `make demo` chạy toàn tuyến DEMO 10 phút. Docker: `docker compose up -d --build` (Postgres + Redis + worker VieNeu), rồi mở http://localhost:8010.
+**Dành cho lập trình viên:** `make test` chạy 253 test. `make demo` chạy toàn tuyến DEMO 10 phút. Docker: `docker compose up -d --build` (Postgres + Redis + worker VieNeu), rồi mở http://localhost:8010.
 
 ### Windows 11
 Nên dùng WSL2 (Ubuntu) với Docker Desktop. Cách native cũng chạy được với Python 3.12, FFmpeg (gyan.dev, có libass) và `pip install vieneu` (CPU/ONNX). GPU CUDA trên Windows cần cài `torch==2.8.0` cu128 trước, theo README của VieNeu.
@@ -112,6 +112,15 @@ Thiết lập → tab **Biên tập & thời lượng** → **Cách xử lý tin
 - **Cần quyền mới**: `youtube.force-ssl` (đổi trạng thái video). Bấm **Kết nối kênh YouTube** lại sau khi cập nhật.
 
 ⚠️ **Project Google Cloud chưa qua audit YouTube API**: video tải lên qua API bị YouTube khoá riêng tư; app sẽ báo "YouTube giữ video ở chế độ RIÊNG TƯ" và nhắn Telegram. Làm theo [`docs/youtube-api-audit.md`](docs/youtube-api-audit.md): bật GitHub Pages (trang chủ + chính sách quyền riêng tư có sẵn trong `docs/`), Publish app OAuth (hết phải kết nối lại mỗi 7 ngày), rồi nộp đơn audit.
+
+### ✍️ Viết kịch bản bằng Claude trên web (dán tay, mặc định từ 30/11/2026)
+Thiết lập → tab Claude → **Ai viết kịch bản** = `claude_web` (mặc định) hoặc `api`.
+- Đến bước viết kịch bản, app soạn **prompt đầy đủ** (hướng dẫn Biên kịch, tin, nguồn, claim, yêu cầu tít giật, số từ cần viết) và đưa lên trang **✍️ Claude web** của app (nút *Sao chép prompt*, *Mở claude.ai*, *Tải file .txt*) và gửi qua **Telegram** (file `claude_web_prompt_….txt` + hướng dẫn; trên điện thoại có thể đính kèm thẳng file này vào app Claude).
+- Bạn dán prompt vào claude.ai (gói Free/Pro trên web), bấm Copy câu trả lời rồi: dán vào ô trên trang Claude web → **Gửi bài & làm video**; hoặc dán cho bot Telegram (bài dài Telegram tự chia nhiều tin — app ghép lại, JSON đủ thì tự nhận; bài chữ thường gửi `/xong`; gửi file .txt cũng được; `/bai` xem video đang chờ, `/huy` dán lại từ đầu, nút *📥 Dán bài cho video này* chọn video nhận bài).
+- App đọc câu trả lời (JSON đúng schema, hoặc bài chữ thường → tự lấy dòng "Tiêu đề:", thiếu thì tự đặt), làm sạch lời đọc, chấm điểm tiêu đề, lưu kịch bản, coi như bạn đã duyệt, rồi tự chạy tiếp giọng đọc → hình ảnh → dựng → tải RIÊNG TƯ. Audio lệch khung 10–12 phút → app soạn prompt "viết dài/ngắn hơn" mới và chờ bạn dán lại.
+- Chưa có Anthropic API key hoặc hết ngân sách API: bước Nghiên cứu dùng gói cơ bản từ tin + claim (không gọi AI), Claude trên web tự phân tích.
+- App **không** tự điều khiển claude.ai: điều khoản Anthropic cấm truy cập claude.ai bằng bot/script (trừ khi dùng API key), làm vậy tài khoản có thể bị khoá.
+- Video chờ bài vẫn tính vào chỉ tiêu ngày (không mở thêm tin), Bảng điều khiển báo "video chờ bạn dán bài".
 
 ## 3d. Hình ảnh video
 - **Phòng Đạo diễn hình ảnh** (Claude Haiku, ~0,002–0,005 USD/video; không có Claude thì dùng từ điển chủ đề xe điện) lên danh sách cảnh quay: mỗi cảnh 3–9 giây có một từ khoá tiếng Anh để tìm tư liệu, một câu chữ nhấn mạnh, và loại cảnh (video nền / chữ nhấn / câu hỏi / số liệu). Số liệu trên màn hình **chỉ lấy từ claim đã xác minh** (trường value/unit), không để AI tự viết số.
@@ -232,7 +241,7 @@ prompts/pillars/P1|P2|P3.md       hồ sơ trụ cột
 prompts/reference/…               Mục IV nguyên văn (tham khảo văn phong)
 frontend/                         Next.js 15 + TypeScript (xuất tĩnh → backend/ev_studio/web_dist, backend phục vụ)
 migrations/                       Alembic
-tests/                            248 test
+tests/                            253 test
 run.py, start.bat, start.sh       chạy bằng một lệnh
 backend/ev_studio/runtime_config.py  cấu hình API lưu mã hoá trong DB
 backend/ev_studio/agents/            Ban Tài chính (budget, pricing) + bộ não phòng ban (brain, memory, teachers, learning, writer) + Ban Tăng trưởng (growth)

@@ -36,6 +36,10 @@ def handle_callback(session: Session, callback: dict, tg=None) -> dict:
         audit(session, f"telegram:{chat_id}", "telegram.callback_rejected", "telegram", None, reason="chat không trong allowlist")
         session.commit()
         return answer("⛔ Không có quyền")
+    if data.startswith("wc|"):  # Claude web: chọn video nhận bài dán tiếp theo
+        from ..web_claude import handle_callback as wc_callback
+
+        return answer(wc_callback(session, data, chat_id))
     if not data.startswith("rv|"):
         return answer("⛔ Dữ liệu không hợp lệ")
     tok = session.get(TelegramCallbackToken, data[3:])
@@ -82,7 +86,21 @@ def poll_once(tg, offset, db_factory) -> int | None:
         if "callback_query" in u:
             with db_factory() as db:
                 handle_callback(db, u["callback_query"], tg)
+        elif "message" in u:
+            handle_update_message(u["message"], tg, db_factory)
     return offset
+
+
+def handle_update_message(msg: dict, tg, db_factory) -> dict:
+    """Tin nhắn chủ kênh gửi bot (câu trả lời Claude web). Lỗi không được làm chết vòng polling."""
+    from ..web_claude import handle_message
+
+    try:
+        with db_factory() as db:
+            return handle_message(db, msg, tg)
+    except Exception as e:  # noqa: BLE001
+        log.warning("Xử lý tin nhắn Telegram lỗi: %s", e, exc_info=e, extra={"evcs_source": "telegram"})
+        return {"ok": False, "error": str(e)}
 
 
 class PollHealth:

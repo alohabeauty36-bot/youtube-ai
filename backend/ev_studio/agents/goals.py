@@ -220,6 +220,13 @@ def status(db) -> dict:
         add("owner_wait", "warn", f"{len(owner_wait)} video đang chờ bạn xử lý",
             "App đã tự sửa tối đa số lần nhưng chưa được (thường thiếu key / kết nối). Mỗi video chờ là một suất bị mất.",
             "/stories/")
+    from ..services import web_claude
+
+    web_wait = web_claude.waiting(db)
+    if web_wait:
+        add("claude_web", "warn", f"{len(web_wait)} video chờ bạn dán bài từ Claude web",
+            "Kịch bản đang viết bằng Claude trên web: sao chép prompt, dán vào claude.ai rồi dán câu trả lời lại "
+            "(hoặc gửi cho bot Telegram). Video chưa dán bài thì chưa dựng được.", "/claude-web/")
     if locked:
         add("locked", "block", f"{locked} video bị YouTube giữ RIÊNG TƯ",
             "Project Google Cloud chưa qua audit nên video tải lên bằng API bị khoá riêng tư — video không có lượt xem. "

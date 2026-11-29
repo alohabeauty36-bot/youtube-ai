@@ -26,6 +26,10 @@ def _has(text: str, words) -> bool:
 
 def next_steps(state: str, blockers: list[str] | None, last_error: str | None, awaiting_script_approval: bool = False,
                attention: str | None = None, attempts: int = 0, max_attempts: int = 3) -> list[dict]:
+    if state == "SCRIPT_DRAFT" and any(b.startswith("⏳ Chờ bài từ Claude web") for b in (blockers or [])):
+        return [{"text": "Video đang chờ bài từ Claude web: mở trang Claude web, sao chép prompt, dán vào claude.ai, rồi dán câu "
+                         "trả lời lại (hoặc gửi cho bot Telegram). App tự làm video tiếp.", "action": "claude_web",
+                 "label": "Mở trang Claude web"}]
     if awaiting_script_approval and state == "SCRIPT_DRAFT":
         return [{"text": "Kịch bản đã viết xong, đang chờ bạn duyệt. Bấm \"Duyệt & dựng\" để làm video (bỏ qua kiểm tra nếu còn lỗi), "
                          "hoặc mở trang Biên tập để đọc trước.", "action": "approve", "label": "Duyệt & dựng"},

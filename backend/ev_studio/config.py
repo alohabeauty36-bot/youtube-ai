@@ -162,7 +162,10 @@ class Settings(BaseSettings):
 
     # --- hình ảnh video ---
     stock_max_queries: int = 45  # tối đa số từ khoá tìm tư liệu cho một video (mỗi từ khoá ≤ 3 cảnh → ~120 cảnh/11 phút)
-    title_style: Literal["giat_tit", "can_bang"] = "giat_tit"  # giật tít + mở đầu gây tò mò mạnh (chủ kênh 29/11/2026)
+    title_style: Literal["giat_tit", "can_bang"] = "giat_tit"
+    # Ai viết kịch bản: claude_web = chủ kênh dán prompt vào claude.ai rồi dán bài lại (trang Claude web / Telegram);
+    # api = Claude API tự viết (tốn tiền API, chạy tự động hoàn toàn). Chế độ DEMO luôn dùng bộ viết DEMO.
+    script_writer: Literal["claude_web", "api"] = "claude_web"  # giật tít + mở đầu gây tò mò mạnh (chủ kênh 29/11/2026)
     music_volume_db: float = -20.0  # nhạc nền (thư viện chủ kênh media_library/music), tự giảm thêm khi có giọng đọc
     channel_brand: str = ""  # chữ logo góc màn hình; trống = tên kênh YouTube
     # Thumbnail: prompt mẫu của chủ kênh (trống = prompt mặc định trong services/thumbnail.py) + ảnh nền AI

@@ -682,3 +682,29 @@ class RefTopic(Base):
     sources: Mapped[int] = mapped_column(Integer, default=0)
     error: Mapped[str | None] = mapped_column(Text)
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class WebScriptRequest(Base):
+    """Viết kịch bản bằng Claude trên web (claude.ai, chủ kênh dán tay — chủ kênh 30/11/2026). App soạn prompt đầy đủ,
+    gửi qua trang web của app + Telegram; chủ kênh dán vào claude.ai rồi dán câu trả lời lại → app làm video tiếp.
+    Không có bot nào tự điều khiển claude.ai (điều khoản Anthropic cấm truy cập claude.ai bằng script)."""
+    __tablename__ = "web_script_requests"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    story_id: Mapped[str] = mapped_column(String(36), index=True)
+    status: Mapped[str] = mapped_column(String(20), default="waiting", index=True)  # waiting|done|cancelled
+    reason: Mapped[str] = mapped_column(String(20), default="first")  # first|duration|rewrite
+    actual_audio_seconds: Mapped[float | None] = mapped_column(Float)
+    prompt_path: Mapped[str] = mapped_column(String(500), default="")
+    prompt_chars: Mapped[int] = mapped_column(Integer, default=0)
+    target_words: Mapped[int] = mapped_column(Integer, default=0)
+    notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    tg_message_ids: Mapped[list] = mapped_column(JSON, default=list)  # ["chat:message_id", …] để nhận câu trả lời (reply)
+    selected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # video đang nhận bài trên Telegram
+    paste_buffer: Mapped[str] = mapped_column(Text, default="")  # Telegram chia bài dài thành nhiều tin → ghép lại
+    paste_chunks: Mapped[int] = mapped_column(Integer, default=0)
+    done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    done_by: Mapped[str | None] = mapped_column(String(100))
+    via: Mapped[str | None] = mapped_column(String(20))  # web|telegram
+    script_version_id: Mapped[str | None] = mapped_column(String(36))
+    error: Mapped[str | None] = mapped_column(Text)

@@ -168,10 +168,25 @@ def research_job(session: Session, story: Story, p: Providers) -> dict:
                     "effective_from": news.effective_from.isoformat() if news.effective_from else None,
                     "effective_to": news.effective_to.isoformat() if news.effective_to else None},
            "sources": sources, "claims": usable, "recent_topics": recent, "pillar": story.pillar, "story_id": story.id}
-    w = p.get_writer()
-    llm, usage = w.research_pack(ctx)
-    record_cost(session, story, "ResearchJob", usage, w.is_demo)
     known = {s["source_id"] for s in sources}
+    try:
+        w = p.get_writer()
+        llm, usage = w.research_pack(ctx)
+        record_cost(session, story, "ResearchJob", usage, w.is_demo)
+        model, is_demo = getattr(w, "model", w.name), w.is_demo
+    except (BlockedByCredentials, GateBlocked) as e:  # GateBlocked gồm BudgetExceeded (hết ngân sách AI)
+        from ..agents.budget import BudgetExceeded
+        from ..services import web_claude
+
+        if (isinstance(e, GateBlocked) and not isinstance(e, BudgetExceeded)) or not web_claude.on(story):
+            raise
+        # Viết bằng Claude web mà chưa có API key / hết ngân sách API: gói nghiên cứu cơ bản từ tin + claim (không gọi AI);
+        # Claude trên web tự phân tích từ dữ liệu trong prompt
+        from ..services.claude_writer import DemoWriter
+
+        llm, _ = DemoWriter().research_pack(ctx)
+        llm["source_ids"] = [x for x in llm.get("source_ids", []) if x in known] or sorted(known)[:1]
+        model, is_demo = "basic-no-ai", False
     unknown = set(llm.get("source_ids", [])) - known
     if unknown:
         raise RetryableError(f"ResearchPack nhắc source_id không tồn tại: {sorted(unknown)}")
@@ -186,7 +201,7 @@ def research_job(session: Session, story: Story, p: Providers) -> dict:
                "claims": usable, "claims_to_avoid": avoid}
     if not story.core_question:
         story.core_question = llm.get("core_question") or story.topic
-    rp = ResearchPack(story_id=story.id, version=version, content=content, model=getattr(w, "model", w.name), is_demo=w.is_demo)
+    rp = ResearchPack(story_id=story.id, version=version, content=content, model=model, is_demo=is_demo)
     session.add(rp)
     session.flush()
     return {"research_pack_id": rp.id, "version": version}
@@ -205,12 +220,13 @@ def _special_requests(session: Session, story: Story) -> str:
     return "\n".join(p for p in parts if p).strip()
 
 
-def script_job(session: Session, story: Story, p: Providers, actual_audio_seconds: float | None = None) -> dict:
+def script_ctx(session: Session, story: Story, actual_audio_seconds: float | None = None,
+               prev: ScriptVersion | None = None) -> dict:
+    """Dữ liệu đưa vào prompt Biên kịch (dùng chung cho Claude API và Claude web dán tay)."""
     s = get_settings()
     rp = latest_pack(session, story)
-    prev = session.get(ScriptVersion, story.current_script_version_id) if story.current_script_version_id else None
-    recent_scripts = [t for (t,) in session.execute(
-        select(ScriptVersion.spoken_script).where(ScriptVersion.story_id != story.id).order_by(ScriptVersion.created_at.desc()).limit(10))]
+    if prev is None and story.current_script_version_id:
+        prev = session.get(ScriptVersion, story.current_script_version_id)
     recent_topics = [{"title": t} for (t,) in session.execute(
         select(Story.topic).where(Story.id != story.id).order_by(Story.created_at.desc()).limit(10))]
     ctx = {"pillar": story.pillar, "research_pack": rp.content, "claims_to_avoid": rp.content.get("claims_to_avoid", []),
@@ -219,6 +235,11 @@ def script_job(session: Session, story: Story, p: Providers, actual_audio_second
            "min_duration_seconds": s.duration_min_seconds, "max_duration_seconds": s.duration_max_seconds,
            "actual_audio_seconds": actual_audio_seconds,
            "previous_spoken_script": prev.spoken_script if (prev and actual_audio_seconds) else None, "story_id": story.id}
+    return ctx
+
+
+def script_job(session: Session, story: Story, p: Providers, actual_audio_seconds: float | None = None) -> dict:
+    ctx = script_ctx(session, story, actual_audio_seconds)
     w = p.get_writer()
     out, usage = w.write_script(ctx)
     record_cost(session, story, "ScriptJob", usage, w.is_demo)
@@ -1170,8 +1191,17 @@ def run_pipeline(story_id: str, providers: Providers | None = None, actor: str =
             if stop_at and story.state == stop_at:
                 return {"state": story.state, "stopped_at": stop_at}
             if story.state == S.SCRIPT_DRAFT.value:
+                from ..services import web_claude
+
+                if web_claude.on(story) and web_claude.pending(session, story) is not None:
+                    session.commit()
+                    return {"state": story.state, "waiting_for": "Bài từ Claude web (chủ kênh dán)"}
                 sv = session.get(ScriptVersion, story.current_script_version_id) if story.current_script_version_id else None
                 if sv is None or not sv.qa_passed:
+                    if sv is None and web_claude.on(story):  # Claude trên web: soạn prompt, chờ chủ kênh dán bài
+                        req = web_claude.request(session, story, tg=p.telegram)
+                        session.commit()
+                        return {"state": story.state, "waiting_for": "Bài từ Claude web (chủ kênh dán)", "web_request_id": req.id}
                     if sv is None:
                         _step(session, story, "ScriptJob", input_hash(story.id, latest_pack(session, story).id, 0), script_job, p)
                         session.commit()
@@ -1211,6 +1241,12 @@ def run_pipeline(story_id: str, providers: Providers | None = None, actor: str =
                         raise GateBlocked([f"Sai thời lượng sau {s.max_script_revisions} lần viết lại: {e.seconds:.0f}s "
                                            f"(mục tiêu {s.duration_min_seconds:.0f}–{s.duration_max_seconds:.0f}s)"])
                     transition(session, story, S.SCRIPT_DRAFT, actor, f"Viết lại vì audio {e.seconds:.0f}s")
+                    from ..services import web_claude
+
+                    if web_claude.on(story):  # Claude web: prompt "viết dài/ngắn hơn", chờ chủ kênh dán lại
+                        req = web_claude.request(session, story, actual_audio_seconds=e.seconds, prev=sv, tg=p.telegram)
+                        session.commit()
+                        return {"state": story.state, "waiting_for": "Bài viết lại từ Claude web", "web_request_id": req.id}
                     _step(session, story, "ScriptJob", input_hash(sv.id, "dur", round(e.seconds, 1)), script_job, p,
                           actual_audio_seconds=e.seconds)
                     transition(session, story, S.SCRIPT_APPROVED_FOR_RENDER, actor, "duration-fix (QA đạt)")
