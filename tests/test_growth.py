@@ -59,15 +59,18 @@ def test_kpi_math_and_never_cut_output_when_behind(clean_growth, db, monkeypatch
     assert any("video/ngày" in o["title"] for o in owner)  # cần nhiều hơn trần → báo chủ kênh
 
 
-def test_ahead_of_kpi_may_reduce_to_save_budget(clean_growth, db, monkeypatch):
-    with_settings(monkeypatch, kpi_monthly_revenue_usd=10.0, growth_auto_apply=True, stories_per_day=5, stories_per_day_min=1,
+def test_ahead_of_kpi_may_reduce_but_never_below_owner_target(clean_growth, db, monkeypatch):
+    with_settings(monkeypatch, kpi_monthly_revenue_usd=10.0, growth_auto_apply=True, stories_per_day=2, stories_per_day_min=1,
                   max_videos_per_week=42)
+    growth._set(db, growth.S_TARGET, 5)  # kế hoạch cũ đã nâng lên 5
     today = date(2026, 11, 20)
     add_days(db, "UC_T2", today, 40, views=2000, rev_per_1k=1.0)  # $2/ngày → dự báo $60 ≫ $10
     st = growth.kpi_status(db, "UC_T2", today=today)
     decisions, _, _ = growth.decide(db, st)
     d = next(x for x in decisions if x["key"] == growth.S_TARGET)
-    assert d["to"] < d["from"] and d["to"] >= 1
+    assert d["to"] < d["from"] and d["to"] >= 2  # vượt KPI: được giảm phần đã nâng, không xuống dưới chỉ tiêu 2 của chủ kênh
+    growth._set(db, growth.S_TARGET, 1)  # kế hoạch cũ thấp hơn chỉ tiêu → vẫn chạy theo chỉ tiêu
+    assert growth.effective_stories_per_day(db) == 2
 
 
 def test_not_monetized_pushes_for_ypp(clean_growth, db, monkeypatch):

@@ -50,7 +50,7 @@ class Settings(BaseSettings):
     budget_monthly_usd: float = 50.0
     budget_safety_margin: float = 0.05  # giữ lại 5% trần tháng phòng sai số ước tính
     budget_story_max_usd: float = 0.75  # trần chi cho một video (gồm cả các lần viết lại)
-    stories_per_day: int = 3  # Autopilot làm tối đa N tin/ngày
+    stories_per_day: int = 3  # CHỈ TIÊU video/ngày của chủ kênh (Ban Tăng trưởng chỉ được nâng); Autopilot bù khi chậm
     stories_per_day_min: int = 2  # mục tiêu tối thiểu; ngân sách ngày luôn chừa đủ cho số tin này
     model_prices_json: str = ""  # ghi đè/bổ sung giá: {"ten-model": [gia_vao, gia_ra]} USD/1M token
 

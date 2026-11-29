@@ -1397,6 +1397,25 @@ def growth_overview(db: Session = Depends(get_db), actor: Actor = Depends(curren
     }
 
 
+@app.get("/api/goals")
+def goals_status(db: Session = Depends(get_db), actor: Actor = Depends(current_actor)):
+    """Mục tiêu & tiến độ: chỉ tiêu video ngày/tuần/tháng, lượt xem/doanh thu/YPP theo KPI, điểm nghẽn kèm cách sửa."""
+    from ..agents.goals import status
+
+    return status(db)
+
+
+@app.post("/api/goals/catch-up")
+def goals_catch_up(db: Session = Depends(get_db), actor: Actor = Depends(require_owner)):
+    """Bù chỉ tiêu ngay (không đợi 10 phút): mở tin tiếp theo nếu hôm nay còn thiếu."""
+    from ..workers.autoops import catch_up
+
+    res = catch_up(db)
+    audit(db, actor.name, "goals.catch_up", "system", None, ran=bool(res.get("ran")), reason=str(res.get("reason", "")))
+    db.commit()
+    return res
+
+
 class GrowthRunIn(BaseModel):
     memo: bool = False  # viết lại bản ghi nhớ chiến lược ngay (tốn một lần gọi Claude Haiku)
 

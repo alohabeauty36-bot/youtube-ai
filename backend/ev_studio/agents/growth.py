@@ -53,13 +53,21 @@ def _set(db, key, value):
     set_setting(db, key, value)
 
 
-def effective_stories_per_day(db) -> int:
-    """Số video/ngày Autopilot dùng: kế hoạch của Ban Tăng trưởng (nếu đang tự áp dụng), không thì cấu hình chủ kênh."""
+def owner_floor() -> int:
+    """Chỉ tiêu video/ngày của chủ kênh (Thiết lập → Ngân sách → stories_per_day). Ban Tăng trưởng không được hạ dưới số này
+    (chủ kênh 29/11/2026: "kênh đang đi chậm, không đúng tiến độ 3 video trên ngày")."""
     s = get_settings()
+    return max(1, min(int(s.stories_per_day), int(s.growth_max_stories_per_day)))
+
+
+def effective_stories_per_day(db) -> int:
+    """Chỉ tiêu video/ngày Autopilot dùng: chỉ tiêu của chủ kênh, Ban Tăng trưởng (nếu tự áp dụng) chỉ được NÂNG lên."""
+    s = get_settings()
+    floor = owner_floor()
     t = _get(db, S_TARGET) if s.growth_auto_apply else None
     if t is None:
         return int(s.stories_per_day)
-    return max(1, min(int(t), int(s.growth_max_stories_per_day)))
+    return max(floor, min(int(t), int(s.growth_max_stories_per_day)))
 
 
 def pillar_weights(db) -> dict[str, float]:
@@ -251,8 +259,16 @@ def decide(db, status: dict) -> tuple[list[dict], list[dict], dict]:
     cur = effective_stories_per_day(db)
     afford, bst = _affordable_per_day(db)
     week_cap = math.ceil(s.max_videos_per_week / 7)
-    hi = max(1, min(int(s.growth_max_stories_per_day), afford or 1, week_cap))
-    lo = min(int(s.stories_per_day_min), hi)
+    lo = owner_floor()  # chỉ tiêu của chủ kênh là sàn; thiếu tiền/thiếu tin thì báo, không lặng lẽ làm ít đi
+    hi = max(lo, min(int(s.growth_max_stories_per_day), afford or 1, week_cap))
+    if (afford or 0) < lo:
+        owner.append({"title": f"Ngân sách AI chỉ đủ ~{afford} video/ngày, chỉ tiêu là {lo}",
+                      "detail": f"Còn ${bst['remaining_month_usd']:.2f} cho {bst['days_left']} ngày, chi phí thật ~${bst['avg_story_usd'] or 0:.2f}/video. "
+                                "Nâng trần chi tiêu tháng (Thiết lập → Ngân sách AI) hoặc giảm chi phí mỗi video, nếu không Autopilot sẽ dừng "
+                                "khi hết tiền trong ngày."})
+    if week_cap < lo:
+        owner.append({"title": f"Trần {s.max_videos_per_week} video/tuần thấp hơn chỉ tiêu {lo} video/ngày",
+                      "detail": f"Cần ít nhất {lo * 7} video/tuần. Sửa ở Thiết lập → Biên tập → Tối đa video/tuần."})
     target, why = cur, "giữ nguyên"
     vpv = max(1, status["avg_views_per_new_video"])
     if not status["kpi_set"]:

@@ -56,3 +56,9 @@ def submit_callable(key: str, fn) -> str:
 def is_running(story_id: str) -> bool:
     f = _inflight.get(story_id)
     return bool(f and not f.done())
+
+
+def running_count() -> int:
+    """Số pipeline video đang chạy nền (không tính việc khác như quét tin)."""
+    with _lock:
+        return sum(1 for k, f in _inflight.items() if not f.done() and len(k) == 36)

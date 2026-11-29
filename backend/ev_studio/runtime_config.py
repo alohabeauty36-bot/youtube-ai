@@ -68,7 +68,10 @@ FIELDS: list[ConfigField] = [
     ConfigField("budget_safety_margin", "Phần trăm giữ lại phòng sai số (0.05 = 5%)", "budget", "float"),
     ConfigField("budget_story_max_usd", "Trần chi cho một video (USD)", "budget", "float",
                 help="Gồm ResearchPack, kịch bản và các lần viết lại cho đúng thời lượng."),
-    ConfigField("stories_per_day", "Số tin tối đa mỗi ngày (Autopilot)", "budget", "int"),
+    ConfigField("stories_per_day", "Chỉ tiêu video mỗi ngày (Autopilot)", "budget", "int",
+                help="Số video app phải tải lên mỗi ngày. Ban Tăng trưởng chỉ được NÂNG, không hạ dưới số này. Video hỏng hoặc "
+                     "phải chờ bạn không chiếm suất: Autopilot mở tin khác bù (tối đa gấp đôi chỉ tiêu/ngày, vẫn trong trần ngân sách). "
+                     "Khi chậm tiến độ, Autopilot bù mỗi 10 phút và lấy thêm tin từ ngưỡng shortlist."),
     ConfigField("stories_per_day_min", "Số tin tối thiểu mong muốn mỗi ngày", "budget", "int"),
     ConfigField("model_prices_json", "Bảng giá bổ sung (JSON)", "budget", "text",
                 help='Bắt buộc cho model ChatGPT. Ví dụ {"ten-model": [gia_vao, gia_ra]} USD/1 triệu token.'),

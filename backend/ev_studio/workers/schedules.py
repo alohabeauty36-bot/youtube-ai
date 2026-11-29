@@ -83,6 +83,14 @@ def growth_daily() -> dict:
             log.exception("Ban Tăng trưởng lỗi", extra={"evcs_source": "scheduler"})
             out = {"ran": False}
     out["ctr"] = thumb_ctr_daily()
+    from ..agents.goals import send_morning_report
+
+    with SessionLocal() as db:
+        try:
+            out["goals_report"] = send_morning_report(db)  # Telegram: hôm qua đạt bao nhiêu, chỉ tiêu hôm nay, điểm nghẽn
+        except Exception:
+            db.rollback()
+            log.exception("Báo cáo mục tiêu lỗi", extra={"evcs_source": "scheduler"})
     return out
 
 

@@ -161,10 +161,13 @@ def test_daily_department_and_story_caps(settings, monkeypatch):
 def test_can_start_story_limits_per_day(settings, db, monkeypatch):
     from ev_studio.agents import budget
 
-    monkeypatch.setattr(budget, "story_count_today", lambda db: 3)
+    from ev_studio.agents import goals
+
+    monkeypatch.setattr("ev_studio.agents.growth.effective_stories_per_day", lambda db: 3)
+    monkeypatch.setattr(goals, "alive_started_today", lambda db: (3, 3))  # (đang làm/xong, đã mở)
     ok, why = budget.can_start_story(db)
     assert not ok and "3/3" in why
-    monkeypatch.setattr(budget, "story_count_today", lambda db: 1)
+    monkeypatch.setattr(goals, "alive_started_today", lambda db: (1, 1))
     assert budget.can_start_story(db)[0]
     monkeypatch.setattr(budget, "day_allowance", lambda db, w=None: 0.1)
     ok, why = budget.can_start_story(db)

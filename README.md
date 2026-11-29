@@ -159,6 +159,19 @@ Cài trò: cài Ollama → `ollama pull qwen2.5:7b-instruct` → **Thiết lập
 
 Dùng thêm ChatGPT: nhập OpenAI API key, tên model, và **bắt buộc** khai giá trong *Bảng giá bổ sung*, ví dụ `{"ten-model": [gia_vao, gia_ra]}` (USD/1 triệu token). Không biết giá thì Ban Tài chính từ chối gọi.
 
+### 🎯 Mục tiêu kênh — chỉ tiêu rõ ràng, đo bằng số liệu thật
+
+Thẻ **🎯 Mục tiêu kênh** ở đầu Bảng điều khiển và trang Tăng trưởng & KPI:
+- **Chỉ tiêu video**: hôm nay / 7 ngày / tháng (mặc định **3 video/ngày** = Thiết lập → Ngân sách AI → *Chỉ tiêu video mỗi ngày*). Video tính là **xong khi đã tải lên YouTube**, không phải khi mới bắt đầu. Có nhịp theo giờ (đủ chỉ tiêu trước 20:00), số video còn cần mỗi ngày để đủ chỉ tiêu tháng, biểu đồ 7 ngày.
+- **Mục tiêu kênh theo KPI** (từ Ban Tăng trưởng): lượt xem/ngày cần có, doanh thu tháng + dự báo, người đăng ký và giờ xem cho YPP kèm tốc độ hiện tại và số ngày ước tính để đạt.
+- **Điểm nghẽn** xếp từ nặng tới nhẹ, có nút sửa: Autopilot/lịch quét tắt, thiếu tin đủ điểm, ngân sách không đủ cho chỉ tiêu (kèm số tiền cần), trần video/tuần, máy dựng chậm (giờ máy mỗi video → tối đa bao nhiêu video/ngày), video chờ bạn xử lý, video riêng tư chờ công khai, YouTube khoá riêng tư (project chưa audit), chưa đặt KPI.
+- Mỗi sáng gửi Telegram: hôm qua đạt bao nhiêu, chỉ tiêu hôm nay, điểm nghẽn.
+
+Cách app giữ đúng chỉ tiêu:
+- Chỉ tiêu của bạn là **sàn**: Ban Tăng trưởng chỉ được nâng (khi KPI cần nhiều video hơn), không hạ. Thiếu ngân sách thì báo rõ, không lặng lẽ làm ít đi.
+- **Video hỏng hoặc phải chờ bạn không chiếm suất**: Autopilot mở tin khác để bù (tối đa gấp đôi chỉ tiêu mỗi ngày, vẫn trong trần ngân sách).
+- **Bù mỗi 10 phút**: còn thiếu so với chỉ tiêu thì mở tin tiếp theo ngay, chạy nền (không đợi lượt quét 3 giờ), tối đa *Số job chạy song song*; hết tin thì quét lại (tối đa 1 lần/giờ); đang chậm thì lấy thêm tin từ ngưỡng shortlist. Nút **Bù chỉ tiêu ngay** làm việc này tức thì.
+
 ### Ban Tăng trưởng — theo dõi kênh và chạy theo KPI doanh thu tháng
 Trang **Tăng trưởng & KPI**: nhập KPI doanh thu quảng cáo mỗi tháng (USD). Ban Tăng trưởng đọc **YouTube Analytics** của kênh qua OAuth chính thức (chỉ đọc), mỗi sáng 6:23 hoặc khi bấm **Đồng bộ & lập kế hoạch**:
 
