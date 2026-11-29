@@ -17,6 +17,7 @@ export default function Channels() {
   const g = useLoad<any>("/api/ref-channels", busyPoll);
   const [url, setUrl] = useState(""); const [note, setNote] = useState("");
   const [err, setErr] = useState<any>(null); const [busy, setBusy] = useState(""); const [open, setOpen] = useState<string | null>(null);
+  const [bulk, setBulk] = useState<any>(null);
   const act = async (k: string, fn: () => Promise<any>) => {
     setBusy(k); setErr(null);
     try { await fn(); await g.reload(); } catch (e) { setErr(e); } finally { setBusy(""); }
@@ -27,17 +28,34 @@ export default function Channels() {
       <h2>Kênh mẫu</h2>
       <DemoBanner show={(d?.channels || []).some((c: any) => c.is_demo)} />
       <ErrorBox error={g.error || err} />
+      {(d?.best_topics || []).length > 0 && <Card title="⭐ Nội dung đáng làm nhất (xếp chung mọi kênh mẫu)">
+        <p className="small muted">Điểm 0–100: video mẫu vượt mức bình thường của chính kênh đó bao nhiêu lần (kênh nhỏ có video bùng nổ không thua kênh lớn),
+          độ mới, câu hỏi người xem còn bỏ ngỏ, độ hợp kênh của bạn, và cùng chủ đề hút view ở nhiều kênh. Autopilot làm theo thứ tự này.</p>
+        <table><thead><tr><th>#</th><th>Chủ đề</th><th>Điểm</th><th>Vì sao</th><th></th></tr></thead><tbody>
+          {d.best_topics.map((t: any, i: number) => <tr key={t.id}>
+            <td className="small">{i + 1}</td>
+            <td className="small"><b>{t.title}</b> <Badge>{t.pillar}</Badge><div className="muted">từ {t.channel}{t.angle && <> · {t.angle}</>}</div></td>
+            <td><Badge kind={t.score >= 70 ? "ok" : t.score >= 50 ? "info" : "warn"}>{t.score}</Badge></td>
+            <td className="small muted">{(t.reasons || []).join(" · ")}</td>
+            <td className="small"><button disabled={!!busy} onClick={() => act(`m${t.id}`, () => api(`/api/ref-topics/${t.id}/make`, { method: "POST" }))}>
+              {busy === `m${t.id}` ? "Đang nghiên cứu…" : "Làm video ngay"}</button></td>
+          </tr>)}</tbody></table>
+      </Card>}
       <Card title="Thêm kênh mẫu">
         <p className="small">Dán link một kênh YouTube nhiều lượt xem. App đọc <b>toàn bộ video công khai</b> của kênh (tiêu đề, mô tả, tag, thời lượng,
           lượt xem) và <b>bình luận nổi bật</b>, phân tích vì sao kênh đó hút người xem, rồi lập <b>chủ đề mới</b> cho kênh của bạn: góc nhìn khác,
           đào sâu hơn, trả lời đúng câu hỏi người xem còn bỏ ngỏ. Mỗi chủ đề được <b>tự nghiên cứu từ nguồn gốc</b> rồi làm thành video dài và tải lên RIÊNG TƯ như mọi video khác.</p>
-        <div className="row">
-          <input placeholder="https://www.youtube.com/@tenkenh" value={url} onChange={e => setUrl(e.target.value)} style={{ flex: 2 }} />
-          <input placeholder="Muốn học gì từ kênh này? (không bắt buộc)" value={note} onChange={e => setNote(e.target.value)} style={{ flex: 2 }} />
+        <textarea rows={4} placeholder={"Mỗi dòng một link kênh, ví dụ:\nhttps://www.youtube.com/@kenh1\nhttps://www.youtube.com/@kenh2"} value={url}
+          onChange={e => setUrl(e.target.value)} />
+        <div className="row" style={{ marginTop: 6 }}>
+          <input placeholder="Muốn học gì từ các kênh này? (không bắt buộc)" value={note} onChange={e => setNote(e.target.value)} style={{ flex: 3 }} />
           <button className="primary" disabled={!url.trim() || !!busy}
-            onClick={() => act("add", async () => { await api("/api/ref-channels", { method: "POST", json: { url, note } }); setUrl(""); setNote(""); })}>
-            {busy === "add" ? "Đang thêm…" : "Đọc kênh"}</button>
+            onClick={() => act("add", async () => { const r = await api("/api/ref-channels/bulk", { method: "POST", json: { urls: url, note } }); setUrl(""); setNote("");
+              setBulk(r); })}>
+            {busy === "add" ? "Đang thêm…" : "Đọc & review các kênh"}</button>
         </div>
+        {bulk && <p className="small">Đã thêm {bulk.added.length} kênh, app đang đọc lần lượt từng kênh rồi chấm điểm chung.
+          {bulk.invalid.length > 0 && <> Link không hợp lệ: {bulk.invalid.map((x: any) => x.url).join(", ")}.</>}</p>}
         <p className="small muted">Lịch mỗi ngày: <b>{d?.hot_per_day ?? 1} video tin nóng</b>, {Math.max(0, (d?.target_per_day ?? 3) - (d?.hot_per_day ?? 1))} video còn lại theo kênh mẫu
           (chỉ tiêu {d?.target_per_day ?? 3} video/ngày; đổi ở <Link href="/settings/#ref">Thiết lập → Kênh mẫu</Link>).
           Hôm nay: tin nóng {d?.mix?.hot ?? 0}, kênh mẫu {d?.mix?.ref ?? 0} · video kế tiếp: <b>{d?.next === "ref" ? "kênh mẫu" : "tin nóng"}</b>.
@@ -78,7 +96,7 @@ export default function Channels() {
             {topics.length > 0 && <>
               <div className="row small" style={{ marginTop: 8 }}><b>Chủ đề mới cho kênh của bạn ({left} chưa làm / {topics.length})</b>
                 <button className="right" onClick={() => setOpen(open === c.id ? null : c.id)}>{open === c.id ? "Thu gọn" : "Xem tất cả"}</button></div>
-              <table><thead><tr><th>Chủ đề</th><th>Video mẫu</th><th>Trạng thái</th><th></th></tr></thead><tbody>
+              <table><thead><tr><th>Chủ đề</th><th>Điểm</th><th>Video mẫu</th><th>Trạng thái</th><th></th></tr></thead><tbody>
                 {(open === c.id ? topics : topics.slice(0, 5)).map((t: any) => {
                   const ts = T_STATUS[t.status] || [t.status, "info"];
                   return <tr key={t.id}>
@@ -86,6 +104,7 @@ export default function Channels() {
                       {t.angle && <div className="muted">Góc nhìn: {t.angle}</div>}
                       {(t.audience_questions || []).length > 0 && <div className="muted">Trả lời: {t.audience_questions.slice(0, 2).join(" · ")}</div>}
                       {t.error && <div><Badge kind="bad">{t.error}</Badge></div>}</td>
+                    <td className="small"><b>{t.score}</b></td>
                     <td className="small">{num(t.ref_views)}</td>
                     <td className="small"><Badge kind={ts[1]}>{ts[0]}</Badge>{t.sources > 0 && <span className="muted"> {t.sources} nguồn</span>}</td>
                     <td className="small">{t.story_id ? <Link href={`/story/?id=${t.story_id}`}>Mở video →</Link> : <>

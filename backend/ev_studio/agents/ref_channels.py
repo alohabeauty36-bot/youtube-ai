@@ -87,6 +87,7 @@ class TopicOut(BaseModel):
     research_queries: list[str] = Field(default_factory=list)
     ref_video_ids: list[str] = Field(default_factory=list)
     pillar: str = "P1"
+    potential: int = Field(5, ge=1, le=10)
 
 
 class AnalysisOut(BaseModel):
@@ -111,8 +112,10 @@ Nhiệm vụ:
    - research_queries: 3–5 truy vấn tìm kiếm (tiếng Việt, có thể thêm 1 truy vấn tiếng Anh) để tự nghiên cứu từ nguồn gốc.
    - ref_video_ids: id các video mẫu đã gợi ý chủ đề này. pillar: P1 (trước khi mua) | P2 (mẹo dùng, tối ưu) | P3 (sạc, thị trường,
      chính sách) — nếu kênh của chủ không chia trụ cột thì dùng P1.
+   - potential: 1–10, chủ đề này đáng làm đến đâu CHO KÊNH CỦA CHỦ (nhu cầu người xem, độ hợp kênh, làm được video dài
+     có số liệu, còn mới). Chấm thật, không chấm đều tay.
 Trả về DUY NHẤT JSON: {"summary","why_it_works":[],"title_patterns":[],"best_length_minutes","audience","topics":[{"title","angle",
-"why","audience_questions":[],"research_queries":[],"ref_video_ids":[],"pillar"}]}. Viết tiếng Việt."""
+"why","audience_questions":[],"research_queries":[],"ref_video_ids":[],"pillar","potential"}]}. Viết tiếng Việt."""
 
 
 def _analysis_input(db, rc: RefChannel) -> str:
@@ -143,7 +146,8 @@ def _demo_analysis(db, rc: RefChannel) -> dict:
         core = v.title.replace("[DEMO] ", "").split(":")[0].split("?")[0]
         topics.append({"title": f"[DEMO] {core.strip()} — {angles[i % len(angles)]}", "angle": angles[i % len(angles)],
                        "why": f"Video mẫu {v.views:,} lượt xem", "audience_questions": (v.top_comments or [])[:3],
-                       "research_queries": [core.strip()], "ref_video_ids": [v.youtube_video_id], "pillar": "P1"})
+                       "research_queries": [core.strip()], "ref_video_ids": [v.youtube_video_id], "pillar": "P1",
+                       "potential": 8 - i % 5})
     avg = sum(v.duration_seconds or 0 for v in vids) / max(1, len(vids)) / 60
     return {"summary": f"[DEMO] Kênh mẫu giả lập: {len(vids)} video, video nhiều view nhất {vids[0].views:,} lượt." if vids else "[DEMO]",
             "why_it_works": ["[DEMO] Tiêu đề là câu hỏi về chi phí thật", "[DEMO] Trả lời băn khoăn trước khi mua"],
@@ -182,6 +186,7 @@ def analyze(db, rc: RefChannel, brain=None) -> dict:
         db.add(RefTopic(ref_channel_id=rc.id, title=title[:300], angle=t.get("angle") or "", why=t.get("why") or "",
                         audience_questions=(t.get("audience_questions") or [])[:6], queries=(t.get("research_queries") or [])[:6],
                         ref_video_ids=(t.get("ref_video_ids") or [])[:6], ref_views=views,
+                        potential=max(1, min(10, int(t.get("potential") or 5))),
                         pillar=t.get("pillar") if t.get("pillar") in ("P1", "P2", "P3") else "P1", is_demo=rc.is_demo))
         existing.append(title)
         added += 1
@@ -189,7 +194,73 @@ def analyze(db, rc: RefChannel, brain=None) -> dict:
     rc.analysis["dropped_similar"] = dropped
     rc.analyzed_at, rc.status = now(), "ready"
     db.commit()
+    rescore_all(db)
     return {"topics_added": added, "dropped_similar": dropped}
+
+
+# ------------------------------------------------------------------ chấm điểm "đáng làm" — xếp chung mọi kênh mẫu
+
+def _median(xs: list[int]) -> float:
+    xs = sorted(x for x in xs if x)
+    if not xs:
+        return 0.0
+    m = len(xs) // 2
+    return float(xs[m]) if len(xs) % 2 else (xs[m - 1] + xs[m]) / 2
+
+
+def score_topic(t: RefTopic, vids: dict[str, RefVideo], median: float, others: int) -> tuple[float, list[str]]:
+    """0–100. Lượt xem so với mức bình thường của CHÍNH kênh đó (để kênh nhỏ có video bùng nổ không thua kênh lớn), độ mới,
+    câu hỏi khán giả, Phòng Nghiên cứu chấm độ hợp kênh, và cùng chủ đề xuất hiện ở kênh mẫu khác (nhu cầu đã được chứng minh)."""
+    import math
+
+    reasons = []
+    refs = [vids[i] for i in t.ref_video_ids or [] if i in vids]
+    best = max(refs, key=lambda v: v.views, default=None)
+    outlier = (best.views / median) if best and median else 1.0
+    s_out = 40 * min(1.0, math.log10(1 + outlier) / math.log10(11))
+    if best:
+        reasons.append(f"Video mẫu {best.views:,} lượt xem = {outlier:.1f}× mức thường của kênh")
+    age = (now() - (best.published_at if best.published_at.tzinfo else best.published_at.replace(tzinfo=now().tzinfo))).days \
+        if best and best.published_at else None
+    rec = 1.0 if age is not None and age <= 90 else 0.5 if age is not None and age <= 365 else 0.2
+    if age is not None:
+        reasons.append(f"Đăng {age} ngày trước")
+    pot = (t.potential or 5) / 10
+    reasons.append(f"Độ hợp kênh {t.potential or 5}/10")
+    q = len(t.audience_questions or [])
+    if q:
+        reasons.append(f"{q} câu hỏi khán giả còn bỏ ngỏ")
+    bonus = min(20, 10 * others)
+    if others:
+        reasons.append(f"Chủ đề cũng hút view ở {others} kênh mẫu khác")
+    return round(min(100.0, s_out + 30 * pot + 15 * rec + 15 * min(1.0, q / 3) + bonus), 1), reasons
+
+
+def rescore_all(db) -> int:
+    from ..services.ranker import jaccard
+
+    chans = {rc.id: rc for rc in db.scalars(select(RefChannel).where(RefChannel.enabled.is_(True)))}
+    topics = list(db.scalars(select(RefTopic).where(RefTopic.ref_channel_id.in_(list(chans) or [""]),
+                                                    RefTopic.status.in_(["new", "ready", "failed"]))))
+    by_ch: dict[str, dict[str, RefVideo]] = {}
+    med: dict[str, float] = {}
+    for cid in chans:
+        vs = list(db.scalars(select(RefVideo).where(RefVideo.ref_channel_id == cid)))
+        by_ch[cid] = {v.youtube_video_id: v for v in vs}
+        med[cid] = _median([v.views for v in vs])
+    for t in topics:
+        others = len({o.ref_channel_id for o in topics if o.ref_channel_id != t.ref_channel_id and jaccard(o.title, t.title) >= 0.35})
+        t.score, t.score_reasons = score_topic(t, by_ch.get(t.ref_channel_id, {}), med.get(t.ref_channel_id, 0), others)
+    db.commit()
+    return len(topics)
+
+
+def best_topics(db, limit: int = 20) -> list[dict]:
+    chans = {rc.id: rc for rc in db.scalars(select(RefChannel).where(RefChannel.enabled.is_(True)))}
+    rows = db.scalars(select(RefTopic).where(RefTopic.ref_channel_id.in_(list(chans) or [""]), RefTopic.status.in_(["new", "ready"]))
+                      .order_by(RefTopic.score.desc(), RefTopic.ref_views.desc()).limit(limit))
+    return [{"id": t.id, "title": t.title, "angle": t.angle, "score": t.score, "reasons": t.score_reasons or [], "status": t.status,
+             "pillar": t.pillar, "channel": chans[t.ref_channel_id].title, "channel_id": t.ref_channel_id} for t in rows]
 
 
 def read_and_analyze(rc_id: str, reader=None, brain=None) -> dict:
@@ -354,13 +425,13 @@ def ref_candidate(db, writer=None, max_prepare: int = 2) -> NewsItem | None:
         return None
     used = {x for (x,) in db.execute(select(Story.news_item_id).where(Story.news_item_id.is_not(None)))}
     for t in db.scalars(select(RefTopic).where(RefTopic.ref_channel_id.in_(ids), RefTopic.status == "ready")
-                        .order_by(RefTopic.ref_views.desc())):
+                        .order_by(RefTopic.score.desc(), RefTopic.ref_views.desc())):
         n = db.get(NewsItem, t.news_item_id) if t.news_item_id else None
         if n is not None and n.id not in used:
             return n
         t.status = "used" if n is not None else "new"
     for t in list(db.scalars(select(RefTopic).where(RefTopic.ref_channel_id.in_(ids), RefTopic.status == "new")
-                             .order_by(RefTopic.ref_views.desc()).limit(max_prepare))):
+                             .order_by(RefTopic.score.desc(), RefTopic.ref_views.desc()).limit(max_prepare))):
         n = prepare_topic(db, t, writer)
         if n is not None:
             return n
@@ -404,7 +475,7 @@ def serialize(db, rc: RefChannel, with_topics: bool = True) -> dict:
     d["total_views_read"] = sum(v.views for v in vids)
     if with_topics:
         d["topics"] = [{k: getattr(t, k) for k in ("id", "title", "angle", "why", "audience_questions", "ref_views", "pillar", "status",
-                                                   "story_id", "sources", "error", "created_at")}
+                                                   "story_id", "sources", "error", "created_at", "score", "score_reasons", "potential")}
                        for t in db.scalars(select(RefTopic).where(RefTopic.ref_channel_id == rc.id)
-                                           .order_by(RefTopic.status, RefTopic.ref_views.desc()))]
+                                           .order_by(RefTopic.score.desc(), RefTopic.ref_views.desc()))]
     return d

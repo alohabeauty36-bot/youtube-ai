@@ -189,3 +189,41 @@ def test_autopilot_makes_full_video_from_ref_topic(clean_ref, seeded, monkeypatc
         assert s.get(RefTopic, t.id).status == "used"
         st.created_at = now() - timedelta(days=3)  # không tính vào hạn mức ngày của các test khác
         s.commit()
+
+
+def test_scoring_ranks_across_channels_and_bulk_add(clean_ref, seeded, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from ev_studio.agents import ref_channels as refc
+    from ev_studio.api.main import app
+    from ev_studio.workers import executor
+
+    # điểm: video vượt mức thường của kênh nhiều lần + mới + nhiều câu hỏi > video bình thường, cũ
+    from datetime import timedelta
+
+    from ev_studio.models import now
+    vids = {"a": RefVideo(youtube_video_id="a", title="A", views=100_000, published_at=now() - timedelta(days=20)),
+            "b": RefVideo(youtube_video_id="b", title="B", views=10_000, published_at=now() - timedelta(days=700))}
+    hot = RefTopic(title="x", ref_video_ids=["a"], potential=8, audience_questions=["q1", "q2", "q3"])
+    meh = RefTopic(title="y", ref_video_ids=["b"], potential=5, audience_questions=[])
+    s_hot, why = refc.score_topic(hot, vids, 10_000, 0)
+    s_meh, _ = refc.score_topic(meh, vids, 10_000, 0)
+    assert s_hot > s_meh and 0 <= s_meh <= s_hot <= 100 and any("10.0×" in w for w in why)
+    assert refc.score_topic(meh, vids, 10_000, 2)[0] == round(s_meh + 20, 1)  # cùng chủ đề ở 2 kênh khác: +20
+
+    calls = []
+    monkeypatch.setattr(executor, "submit_callable", lambda key, fn: calls.append(fn) or "queued")
+    with TestClient(app) as c:
+        r = c.post("/api/ref-channels/bulk", json={"urls": "https://www.youtube.com/@kenh1\nhttps://www.youtube.com/@kenh2, sai-link.com\n"
+                                                         "https://www.youtube.com/@kenh1"})
+        assert r.status_code == 200, r.text
+        d = r.json()
+        assert len(d["added"]) == 2 and [x["url"] for x in d["invalid"]] == ["sai-link.com"] and len(calls) == 1
+        calls[0]()  # đọc + phân tích lần lượt từng kênh (thường chạy nền)
+        o = c.get("/api/ref-channels").json()
+        assert all(ch["status"] == "ready" for ch in o["channels"]) and len(o["channels"]) == 2
+        best = o["best_topics"]
+        assert best and [t["score"] for t in best] == sorted((t["score"] for t in best), reverse=True)
+        assert any("kênh mẫu khác" in " ".join(t["reasons"]) for t in best)  # 2 kênh có chủ đề trùng → cộng điểm
+        top = best[0]
+        assert {"channel", "reasons", "score"} <= set(top)

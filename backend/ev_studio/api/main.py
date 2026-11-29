@@ -1412,7 +1412,7 @@ def _ref_overview(db: Session) -> dict:
     s = get_settings()
     return {"channels": [refc.serialize(db, rc) for rc in db.scalars(select(RefChannel).order_by(RefChannel.created_at.desc()))],
             "mix": refc.today_mix(db), "hot_per_day": s.hot_news_per_day, "target_per_day": effective_stories_per_day(db),
-            "next": refc.next_origin(db)}
+            "next": refc.next_origin(db), "best_topics": refc.best_topics(db)}
 
 
 @app.get("/api/ref-channels")
@@ -1440,6 +1440,51 @@ def ref_channels_add(body: RefChannelIn, db: Session = Depends(get_db), actor: A
     db.commit()
     submit_callable(f"ref:{rc.id}", lambda rid=rc.id: refc.read_and_analyze(rid))
     return refc.serialize(db, rc)
+
+
+class RefBulkIn(BaseModel):
+    urls: str = Field(..., min_length=3, max_length=20000)  # mỗi dòng một link (hoặc cách nhau bằng dấu phẩy/khoảng trắng)
+    note: str = Field("", max_length=2000)
+
+
+@app.post("/api/ref-channels/bulk")
+def ref_channels_bulk(body: RefBulkIn, db: Session = Depends(get_db), actor: Actor = Depends(require_owner)):
+    """Thêm cả danh sách kênh mẫu: đọc + phân tích LẦN LƯỢT từng kênh (chạy nền), rồi chấm điểm chung mọi chủ đề."""
+    import re as _re
+
+    from ..agents import ref_channels as refc
+    from ..errors import GateBlocked as _GB
+    from ..models import RefChannel
+    from ..services.youtube.channel_reader import parse_channel_url
+    from ..workers.executor import submit_callable
+
+    links = [x.strip() for x in _re.split(r"[\s,;]+", body.urls) if x.strip()]
+    added, invalid, ids = [], [], []
+    for url in dict.fromkeys(links):
+        try:
+            parse_channel_url(url)
+        except _GB as e:
+            invalid.append({"url": url, "error": str(e)})
+            continue
+        rc = db.scalar(select(RefChannel).where(RefChannel.url == url))
+        if rc is None:
+            rc = RefChannel(url=url, note=body.note.strip())
+            db.add(rc)
+            db.flush()
+        rc.enabled, rc.status, rc.error = True, "new", None
+        ids.append(rc.id)
+        added.append(url)
+    if len(ids) > 50:
+        raise HTTPException(400, "Tối đa 50 kênh mỗi lần")
+    audit(db, actor.name, "ref_channel.bulk_add", "ref_channel", None, count=len(ids), invalid=len(invalid))
+    db.commit()
+
+    def run_all(rids=tuple(ids)):
+        for rid in rids:
+            refc.read_and_analyze(rid)
+
+    queued = submit_callable(f"ref:bulk:{ids[0]}", run_all) if ids else None
+    return {"added": added, "invalid": invalid, "queued": queued}
 
 
 @app.post("/api/ref-channels/{rid}/refresh")
@@ -1474,6 +1519,7 @@ def ref_channels_patch(rid: str, body: RefChannelPatch, db: Session = Depends(ge
     if body.note is not None:
         rc.note = body.note
     db.commit()
+    refc.rescore_all(db)  # bật/tắt kênh đổi điểm "cùng chủ đề ở kênh khác"
     return refc.serialize(db, rc)
 
 
@@ -1492,6 +1538,9 @@ def ref_channels_delete(rid: str, db: Session = Depends(get_db), actor: Actor = 
     db.delete(rc)
     audit(db, actor.name, "ref_channel.delete", "ref_channel", rid)
     db.commit()
+    from ..agents import ref_channels as refc
+
+    refc.rescore_all(db)
     return {"ok": True}
 
 

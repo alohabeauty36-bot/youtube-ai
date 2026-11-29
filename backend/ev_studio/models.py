@@ -672,6 +672,9 @@ class RefTopic(Base):
     queries: Mapped[list] = mapped_column(JSON, default=list)
     ref_video_ids: Mapped[list] = mapped_column(JSON, default=list)
     ref_views: Mapped[int] = mapped_column(Integer, default=0)  # lượt xem video mẫu cao nhất của chủ đề → ưu tiên
+    potential: Mapped[int | None] = mapped_column(Integer)  # Phòng Nghiên cứu chấm 1–10: mức đáng làm cho kênh của chủ
+    score: Mapped[float] = mapped_column(Float, default=0.0, index=True)  # điểm "đáng làm" 0–100, xếp chung mọi kênh mẫu
+    score_reasons: Mapped[list] = mapped_column(JSON, default=list)
     pillar: Mapped[str] = mapped_column(String(4), default="P1")
     status: Mapped[str] = mapped_column(String(20), default="new", index=True)  # new|ready|used|skipped|failed
     news_item_id: Mapped[str | None] = mapped_column(String(36))
