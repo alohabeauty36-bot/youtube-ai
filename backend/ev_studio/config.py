@@ -162,6 +162,13 @@ class Settings(BaseSettings):
     # Thumbnail: prompt mẫu của chủ kênh (trống = prompt mặc định trong services/thumbnail.py) + ảnh nền AI
     thumbnail_prompt: str = ""
     thumbnail_ai: bool = True
+    # Agent theo dõi CTR: video có tỷ lệ nhấp thumbnail dưới ngưỡng (đủ lượt hiển thị) → tự tạo thumbnail mới + đăng lên video
+    thumb_ctr_watch: bool = True
+    thumb_ctr_threshold_pct: float = 4.0  # dưới 4% là phải đổi
+    thumb_ctr_min_impressions: int = 500  # chưa đủ lượt hiển thị thì CTR chưa đáng tin, chưa đổi
+    thumb_ctr_cooldown_days: int = 3  # sau mỗi lần đổi, chờ ít nhất N ngày lấy số liệu của ảnh mới
+    thumb_ctr_max_changes: int = 3  # tối đa số lần agent tự đổi một video (sau đó báo chủ kênh)
+    thumb_ctr_max_per_run: int = 5  # mỗi lượt chạy đổi tối đa N video (quota YouTube: 50 đơn vị/lần đặt thumbnail)
 
     # --- ảnh minh họa AI (FLUX.1 schnell): lấp cảnh kho tư liệu không có hình phù hợp ---
     ai_image_provider: Literal["auto", "cloudflare", "fal", "off"] = "auto"  # auto: Cloudflare (miễn phí) trước, rồi fal.ai

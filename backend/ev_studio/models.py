@@ -576,3 +576,43 @@ class GrowthPlan(Base):
     applied: Mapped[bool] = mapped_column(Boolean, default=False)
     actor: Mapped[str] = mapped_column(String(40), default="system")
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+# ------------------------------------------------------------------ Thumbnail: tạo lại + theo dõi CTR (tỷ lệ nhấp)
+
+class VideoReachDay(Base):
+    """Lượt hiển thị thumbnail và CTR theo ngày của từng video (YouTube Analytics/Reporting, chỉ đọc).
+    `ctr_pct` luôn lưu theo PHẦN TRĂM (4.2 = 4,2%)."""
+    __tablename__ = "video_reach_days"
+    __table_args__ = (UniqueConstraint("channel_id", "youtube_video_id", "day", name="uq_reach_day"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    channel_id: Mapped[str] = mapped_column(String(64), index=True)
+    youtube_video_id: Mapped[str] = mapped_column(String(64), index=True)
+    day: Mapped[str] = mapped_column(String(10), index=True)
+    impressions: Mapped[int] = mapped_column(Integer, default=0)
+    ctr_pct: Mapped[float] = mapped_column(Float, default=0.0)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class ThumbnailChange(Base):
+    """Mỗi lần tạo lại / đăng thumbnail: ai làm, vì sao (CTR trước đó), chữ + prompt mới, đã đăng lên YouTube chưa."""
+    __tablename__ = "thumbnail_changes"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+    story_id: Mapped[str] = mapped_column(String(36), index=True)
+    youtube_video_id: Mapped[str | None] = mapped_column(String(64), index=True)
+    actor: Mapped[str] = mapped_column(String(100))  # tên người bấm | "ctr_agent" | "upload"
+    action: Mapped[str] = mapped_column(String(20), default="regenerate")  # regenerate | upload | regenerate_upload
+    reason: Mapped[str | None] = mapped_column(Text)
+    ctr_before_pct: Mapped[float | None] = mapped_column(Float)
+    impressions_before: Mapped[int | None] = mapped_column(Integer)
+    headline: Mapped[str | None] = mapped_column(String(100))
+    highlight: Mapped[str | None] = mapped_column(String(60))
+    image_prompt: Mapped[str | None] = mapped_column(Text)
+    source: Mapped[str | None] = mapped_column(String(20))  # dao_dien | template | title_option
+    paths: Mapped[list] = mapped_column(JSON, default=list)
+    uploaded_path: Mapped[str | None] = mapped_column(String(1000))  # ảnh đang đặt trên YouTube sau lần này
+    uploaded: Mapped[bool] = mapped_column(Boolean, default=False)
+    error: Mapped[str | None] = mapped_column(Text)
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False)

@@ -112,9 +112,23 @@ def validate_brief(raw: Any, title: str) -> dict:
     return {"image_prompt_en": ip, "headline": hl, "highlight": hi.strip("?!.,:")}
 
 
+REDO_SYSTEM = SYSTEM + """
+
+LẦN NÀY LÀ THIẾT KẾ LẠI để CỨU CTR (tỷ lệ nhấp). Bạn nhận thêm `thumbnail_cu` (các chữ/ảnh đã dùng) và có thể `ctr_hien_tai`.
+- Chọn GÓC NHÌN KHÁC hẳn các thumbnail cũ: đổi kiểu câu (câu hỏi ↔ cảnh báo ↔ so sánh ↔ hệ quả), đổi chủ thể/bối cảnh/màu ảnh nền.
+  KHÔNG lặp lại headline cũ, không chỉ đảo vài chữ.
+- Gây tò mò mạnh (khoảng trống thông tin): người xem phải muốn bấm để biết câu trả lời — nhưng nội dung video phải trả lời được.
+- Chuẩn SEO: headline chứa 1 từ khoá chính của tiêu đề (tên mẫu xe, chủ đề, đối tượng) để thumbnail và tiêu đề ăn khớp, nhưng KHÔNG
+  chép nguyên tiêu đề; 2–4 từ là tốt nhất, đọc được trên màn hình điện thoại.
+- Chuẩn CTR: một chủ thể lớn rõ nét, tương phản mạnh, cảm xúc rõ (bất ngờ, lo lắng, tò mò), nền không rối.
+- Tuyệt đối không sai sự thật / giật tít lừa (vi phạm chính sách YouTube): không hứa điều video không có."""
+
+
 def make_brief(*, title: str, topic: str = "", hook: str = "", scene_en: str = "", pillar: str = "", brain: Any = None,
-               story_id: str | None = None, template: str | None = None) -> dict:
-    """Prompt ảnh + chữ thumbnail cho một video. Không bao giờ raise: lỗi AI → dùng prompt mẫu điền sẵn."""
+               story_id: str | None = None, template: str | None = None, redo: dict | None = None) -> dict:
+    """Prompt ảnh + chữ thumbnail cho một video. Không bao giờ raise: lỗi AI → dùng prompt mẫu điền sẵn.
+    `redo` (thiết kế lại để tăng CTR): {"old": [{"headline", "image_prompt_en"}...], "ctr_pct", "impressions",
+    "title_options": [...], "seed"}."""
     s = get_settings()
     tpl = (template if template is not None else s.thumbnail_prompt) or DEFAULT_PROMPT
     filled = fill_template(tpl, title=title, topic=topic or title, hook=hook, scene_en=scene_en or "electric car on a city street",
@@ -122,18 +136,57 @@ def make_brief(*, title: str, topic: str = "", hook: str = "", scene_en: str = "
     if brain is not None:
         from ..agents.brain import Task
 
-        user = json.dumps({"prompt_mau_cua_chu_kenh": filled, "tieu_de_video": title, "chu_de": topic, "cau_mo_dau": hook,
-                           "canh_chinh_tieng_anh": scene_en, "tru_cot": pillar}, ensure_ascii=False)
+        payload = {"prompt_mau_cua_chu_kenh": filled, "tieu_de_video": title, "chu_de": topic, "cau_mo_dau": hook,
+                   "canh_chinh_tieng_anh": scene_en, "tru_cot": pillar}
+        if redo:
+            payload |= {"thumbnail_cu": redo.get("old") or [], "ctr_hien_tai": redo.get("ctr_pct"),
+                        "luot_hien_thi": redo.get("impressions"), "tieu_de_khac": redo.get("title_options") or []}
+        old = {_norm(o.get("headline")) for o in (redo or {}).get("old") or []}
+
+        def check(res: dict) -> tuple[bool, list[str]]:
+            return (False, ["headline trùng thumbnail cũ — cần góc nhìn khác"]) if _norm(res["headline"]) in old else (True, [])
+
         try:
-            res, _ = brain.ask(Task("dao_dien", SYSTEM, user, lambda raw: validate_brief(raw, title), None,
-                                    query=f"thumbnail {title}", story_id=story_id, max_tokens=800))
+            res, _ = brain.ask(Task("dao_dien", REDO_SYSTEM if redo else SYSTEM, json.dumps(payload, ensure_ascii=False),
+                                    lambda raw: validate_brief(raw, title), check if redo else None,
+                                    query=f"thumbnail {title}", story_id=story_id, max_tokens=800, use_cache=not redo))
+            if redo and _norm(res["headline"]) in old:  # thầy vẫn lặp chữ cũ → giữ ảnh mới, đổi chữ theo tiêu đề khác
+                fb = _redo_fallback(title, res["image_prompt_en"], filled, redo)
+                return {**res, "headline": fb["headline"], "highlight": fb["highlight"], "source": "dao_dien",
+                        "template_filled": filled}
             return {**res, "source": "dao_dien", "template_filled": filled}
         except Exception as e:  # noqa: BLE001 — hết ngân sách / lỗi mạng / sai schema → không chặn video
             log.info("Phòng Đạo diễn chưa viết được brief thumbnail, dùng prompt mẫu: %s", e)
     prompt = filled if filled.isascii() else fill_template(DEFAULT_PROMPT, scene_en=scene_en or "electric car on a city street")
+    if redo:
+        return _redo_fallback(title, prompt, filled, redo)
     hl = thumb_text(title)
     return {"image_prompt_en": prompt, "headline": hl, "highlight": fallback_highlight(hl),
             "source": "template", "template_filled": filled}
+
+
+def _norm(h: str | None) -> str:
+    return re.sub(r"[^\w?]+", " ", (h or "").upper()).strip()  # "X?" (câu hỏi) khác "X" (khẳng định)
+
+
+REDO_MOODS = (  # không có Claude: mỗi lần làm lại đổi hẳn không khí ảnh nền
+    "Dramatic night scene with glowing blue and orange rim light, wet reflective road, strong contrast",
+    "Bright high-key daylight, clean bold colors, sharp focus, energetic and optimistic mood",
+    "Moody stormy sky, deep red and teal grade, tense suspenseful atmosphere, cinematic",
+    "Close-up detail shot, shallow depth of field, warm golden hour light, curiosity and mystery",
+)
+
+
+def _redo_fallback(title: str, prompt: str, filled: str, redo: dict) -> dict:
+    """Thiết kế lại khi không có Claude: chữ lấy từ một tiêu đề phương án KHÁC chưa dùng (vẫn đúng nội dung video),
+    hoặc đặt thành câu hỏi; ảnh nền đổi không khí theo lần làm lại."""
+    old = {_norm(o.get("headline")) for o in redo.get("old") or []}
+    cands = [thumb_text(t) for t in (redo.get("title_options") or []) if t] + [thumb_text(title)]
+    cands += [c.rstrip("?!. ") + "?" for c in list(cands)]
+    hl = next((c for c in cands if _norm(c) not in old), cands[-1])
+    mood = REDO_MOODS[int(redo.get("seed") or len(old)) % len(REDO_MOODS)]
+    return {"image_prompt_en": f"{prompt.rstrip('. ')}. {mood}.", "headline": hl, "highlight": fallback_highlight(hl),
+            "source": "title_option", "template_filled": filled}
 
 
 def ai_background(brief: dict, cache: Path, db, story_id: str | None, seed: int = 7) -> tuple[Path | None, str]:

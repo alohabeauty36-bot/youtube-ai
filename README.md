@@ -78,6 +78,18 @@ Một công tắc trên **Bảng điều khiển** (hoặc Thiết lập → T�
 
 Thiết lập → tab **Thumbnail**: dán **prompt mẫu** (tiếng Việt hoặc tiếng Anh; có thể chèn `{title}` tiêu đề video, `{topic}` chủ đề, `{hook}` câu mở đầu, `{scene_en}` cảnh chính bằng tiếng Anh, `{pillar}` P1/P2/P3). Với mỗi video, **Phòng Đạo diễn** (Claude Haiku, ~0,001 USD) đọc prompt mẫu + nội dung video rồi viết prompt ảnh tiếng Anh riêng và **2–5 chữ lớn** cho thumbnail (không bịa số liệu không có trong tiêu đề). Ảnh nền do **Cloudflare (miễn phí) → fal.ai** vẽ theo prompt đó; chưa có key thì dùng ảnh/khung hình từ video. Chữ dựng bằng font **Inter Display Black** (SIL OFL, đủ dấu tiếng Việt): rất lớn, viền đen dày, bóng đổ, một từ tô vàng (phương án A) hoặc trên khối đỏ (B), nền tối dần phía sau chữ, logo kênh góc trên, nhãn "Ảnh minh họa AI" khi nền là ảnh AI. Nút **"Tạo thử thumbnail"** trong tab cho xem ngay hai phương án (tốn 1 ảnh AI). Prompt và chữ Phòng Đạo diễn đã viết lưu ở `thumbnail_brief.json` cạnh file video.
 
+### Tạo lại thumbnail và agent theo dõi CTR
+
+**Trang video → tab "Xem trước · SEO · YouTube riêng tư" → thẻ Thumbnail:**
+- **🔄 Tạo lại thumbnail**: Phòng Đạo diễn thiết kế lại A/B với **góc nhìn khác hẳn các bản cũ** (đổi kiểu câu, chủ thể, màu nền), gây tò mò, chứa từ khoá chính của tiêu đề, không sai sự thật. Không có Claude thì chữ lấy từ một tiêu đề phương án khác chưa dùng và ảnh nền đổi không khí.
+- **🔄 Tạo lại & đăng lên video**: tạo xong đặt ngay ảnh A lên video trên YouTube (`thumbnails.set`, 50 đơn vị quota).
+- **Đăng lên video** dưới từng ảnh: đặt ảnh A hoặc B đang có lên YouTube. Video chưa tải lên thì nút thành **Dùng ảnh này** (ảnh đó sẽ được dùng khi tải lên).
+- Thẻ hiện CTR hiện tại, ảnh nào **đang dùng trên YouTube** và lịch sử mọi lần đổi (ai đổi, vì sao, CTR trước đó).
+
+**Agent CTR** (chạy mỗi sáng sau Ban Tăng trưởng, hoặc bấm **Kiểm tra CTR ngay** ở trang Ban Tăng trưởng): đọc lượt hiển thị và tỷ lệ nhấp thumbnail của từng video app đã đăng, đo **từ ngày sau lần đặt thumbnail gần nhất** (tối đa 28 ngày). Video có **≥ 500 lượt hiển thị** mà **CTR < 4%** → tự thiết kế lại và đặt thumbnail mới, báo Telegram kèm ảnh. Sau mỗi lần đổi chờ 3 ngày lấy số liệu của ảnh mới; tối đa 3 lần/video, sau đó chỉ báo bạn xem lại tiêu đề/góc nội dung; mỗi lượt đổi tối đa 5 video. Mọi con số chỉnh ở **Thiết lập → Thumbnail**; tắt "Agent theo dõi CTR tự đổi thumbnail" thì agent chỉ theo dõi. Agent **chỉ đổi ảnh thumbnail**, không đổi tiêu đề, mô tả hay trạng thái riêng tư/công khai.
+
+Nguồn số liệu CTR (chỉ đọc, dùng quyền Analytics sẵn có): thử YouTube Analytics API (`videoThumbnailImpressions`, `videoThumbnailImpressionsClickRate`); kênh nào bị API từ chối thì tự chuyển sang **YouTube Reporting API**, báo cáo `channel_reach_basic_a1`. Với đường này, lần đầu app đăng ký báo cáo và **YouTube cần 1–2 ngày mới có file đầu tiên**; cần bật thêm **YouTube Reporting API** trong Google Cloud Console (app báo rõ nếu chưa bật). Kênh phải **xác minh số điện thoại** (youtube.com/verify) mới đặt được thumbnail tùy chỉnh.
+
 ### Bỏ qua mọi kiểm tra (mặc định bật từ 27/11/2026)
 
 Thiết lập → tab **Biên tập & thời lượng** → **Bỏ qua mọi kiểm tra (Script QA + Media QA)**. Khi bật, lỗi kiểm tra kịch bản (tiêu đề, độ dài, chép nguồn, trùng video cũ, câu hỏi chưa giải quyết…) và kiểm tra video (fps, thumbnail, đen hình, âm lượng…) chỉ ghi lại làm **cảnh báo**, video chạy tiếp. Chỉ dẫn dựng, markdown, đường link trong lời đọc được **tự xoá** thay vì chặn. Vẫn **không bỏ được**: video dưới 10 phút, hình chưa có giấy phép, file đổi sau khi kiểm tra, kịch bản rỗng.
@@ -158,7 +170,7 @@ Trang **Tăng trưởng & KPI**: nhập KPI doanh thu quảng cáo mỗi tháng 
 
 **Kết nối:** kênh đã kết nối trước bản này cần bấm **Kết nối kênh YouTube** lại để cấp thêm quyền `yt-analytics.readonly` và `yt-analytics-monetary.readonly`. Doanh thu chỉ đọc được khi kênh đã vào YouTube Partner Program; nếu chưa, Ban Tăng trưởng đặt sản lượng ở mức cao nhất trong trần để tăng giờ xem và người đăng ký, và hiện tiến độ điều kiện YPP (1.000 người đăng ký + 4.000 giờ xem công khai/12 tháng; người đăng ký mới từ 01/02/2027 cần 8.000 giờ).
 
-**Không làm:** không tự công khai video, không sửa tiêu đề/thumbnail video trên kênh, không tự tăng trần chi tiêu. Mọi lần chạy được lưu ở *Lịch sử chạy* và audit log.
+**Không làm:** không tự công khai video, không sửa tiêu đề/mô tả video trên kênh, không tự tăng trần chi tiêu. Riêng ảnh thumbnail do agent CTR đổi khi tỷ lệ nhấp dưới ngưỡng (xem mục *Tạo lại thumbnail và agent theo dõi CTR*). Mọi lần chạy được lưu ở *Lịch sử chạy* và audit log.
 
 **Kỳ vọng thực tế:** KPI là mục tiêu để điều phối, không phải cam kết. Mô hình "cần bao nhiêu video/ngày" là ước tính thô từ số liệu 28 ngày; cuối tháng, video mới chưa kịp có nhiều lượt xem. Kênh dùng giọng AI cần mỗi video có giá trị phân tích riêng để giữ điều kiện kiếm tiền.
 

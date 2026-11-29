@@ -70,17 +70,34 @@ def weekly_reflect() -> list:
 
 
 def growth_daily() -> dict:
-    """Ban Tăng trưởng: đồng bộ YouTube Analytics, đối chiếu KPI, chỉnh kế hoạch. Bản ghi nhớ AI tối đa 1 lần/tuần."""
+    """Ban Tăng trưởng: đồng bộ YouTube Analytics, đối chiếu KPI, chỉnh kế hoạch. Bản ghi nhớ AI tối đa 1 lần/tuần.
+    Sau đó agent CTR kiểm tra thumbnail từng video."""
     from ..agents.growth import growth_tick
 
     with SessionLocal() as db:
         try:
             res = growth_tick(db, actor="scheduler")
+            out = {"ran": True, "plan_id": res["id"]}
         except Exception:
             db.rollback()
             log.exception("Ban Tăng trưởng lỗi", extra={"evcs_source": "scheduler"})
+            out = {"ran": False}
+    out["ctr"] = thumb_ctr_daily()
+    return out
+
+
+def thumb_ctr_daily() -> dict:
+    """Agent CTR: video có tỷ lệ nhấp thumbnail dưới ngưỡng (đủ lượt hiển thị) → thiết kế lại + đặt thumbnail mới."""
+    from ..agents.thumb_ctr import ctr_watch
+
+    with SessionLocal() as db:
+        try:
+            res = ctr_watch(db, actor="scheduler")
+        except Exception:
+            db.rollback()
+            log.exception("Agent CTR thumbnail lỗi", extra={"evcs_source": "scheduler"})
             return {"ran": False}
-        return {"ran": True, "plan_id": res["id"]}
+        return {"ran": True, "changed": res["changed"]}
 
 
 def start_scheduler() -> None:

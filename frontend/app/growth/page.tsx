@@ -42,6 +42,40 @@ function DayBars({ title, rows, field, fmt }: { title: string; rows: any[]; fiel
   );
 }
 
+const CTR_STATUS: Record<string, [string, "ok" | "warn" | "bad" | "info"]> = {
+  ok: ["Đạt", "ok"], wait: ["Chờ số liệu", "info"], cooldown: ["Vừa đổi", "info"], low: ["Dưới ngưỡng", "warn"],
+  queued: ["Lượt sau", "warn"], changed: ["Đã đổi thumbnail", "ok"], owner: ["Cần bạn xem", "bad"], error: ["Lỗi", "bad"],
+};
+
+/** Agent CTR: video dưới ngưỡng tỷ lệ nhấp → thumbnail mới được đặt lên video. */
+function CtrCard() {
+  const c = useLoad<any>("/api/thumbnails/ctr");
+  const [err, setErr] = useState<any>(null); const [busy, setBusy] = useState(false);
+  const last = c.data?.last; const cfg = c.data?.config || {};
+  const run = async () => { setBusy(true); setErr(null); try { await api("/api/thumbnails/ctr/run", { method: "POST" }); await c.reload(); } catch (e) { setErr(e); } finally { setBusy(false); } };
+  return (
+    <Card title="Thumbnail & CTR (tỷ lệ nhấp)" right={<button disabled={busy} onClick={run}>{busy ? "Đang kiểm tra…" : "Kiểm tra CTR ngay"}</button>}>
+      <ErrorBox error={err || c.error} />
+      <p className="small">{cfg.thumb_ctr_watch ? <>Agent tự đổi thumbnail khi CTR dưới <b>{cfg.thumb_ctr_threshold_pct}%</b></> : <Badge kind="warn">Agent tự đổi đang tắt (chỉ theo dõi)</Badge>}
+        {" "}· cần tối thiểu {num(cfg.thumb_ctr_min_impressions)} lượt hiển thị · chờ {cfg.thumb_ctr_cooldown_days} ngày sau mỗi lần đổi · tối đa {cfg.thumb_ctr_max_changes} lần/video.
+        {" "}Chạy tự động mỗi sáng sau Ban Tăng trưởng. Chỉnh ở <Link href="/settings/">Thiết lập → Thumbnail</Link>.</p>
+      {last ? <>
+        <p className="small muted">Lần chạy: {fmtDate(last.at)} ({last.actor}) · nguồn số liệu: {last.source || "—"} {last.is_demo && <Badge kind="demo">DEMO</Badge>}
+          {last.changed > 0 && <> · <b>đã đổi {last.changed} video</b></>}</p>
+        {last.error && <p className="small"><Badge kind="bad">{last.error}</Badge></p>}
+        {(last.notes || []).map((n: string, i: number) => <p key={i} className="small muted">{n}</p>)}
+        <table><thead><tr><th>Video</th><th>Lượt hiển thị</th><th>CTR</th><th>Trạng thái</th></tr></thead><tbody>
+          {(last.videos || []).map((v: any) => { const stt = CTR_STATUS[v.status] || [v.status, "info"]; return (
+            <tr key={v.video_id}><td className="small"><Link href={`/story/review/?id=${v.story_id}`}>{v.title || v.video_id}</Link>
+              <div className="muted">từ {v.since}{v.agent_changes ? ` · agent đã đổi ${v.agent_changes} lần` : ""}</div></td>
+              <td>{num(v.impressions)}</td><td>{v.ctr_pct === null || v.ctr_pct === undefined ? "—" : `${v.ctr_pct}%`}</td>
+              <td className="small"><Badge kind={stt[1]}>{stt[0]}</Badge> <span className="muted">{v.note}</span></td></tr>); })}</tbody></table>
+        {!(last.videos || []).length && <p className="small muted">Chưa có video nào của app trên kênh.</p>}
+      </> : <p className="small muted">Chưa chạy lần nào.</p>}
+    </Card>
+  );
+}
+
 export default function Growth() {
   const g = useLoad<any>("/api/growth");
   const [err, setErr] = useState<any>(null); const [busy, setBusy] = useState(""); const [kpi, setKpi] = useState("");
@@ -156,6 +190,8 @@ export default function Growth() {
         {st.ypp && !st.monetized && <Card title="Điều kiện bật kiếm tiền (YPP)">
           <p className="small">Người đăng ký: <b>{num(st.ypp.subscribers)}</b> / {num(st.ypp.subscribers_needed)} · Giờ xem 365 ngày (ước tính): <b>{num(st.ypp.watch_hours_365)}</b> / {num(st.ypp.watch_hours_needed)}</p>
           <p className="small muted">{st.ypp.note}</p></Card>}
+
+        <CtrCard />
 
         <Card title="Lịch sử chạy">
           <table><thead><tr><th>Lúc</th><th>Ai</th><th>Đã kiếm</th><th>Dự báo</th><th>KPI</th><th>Thay đổi</th></tr></thead><tbody>

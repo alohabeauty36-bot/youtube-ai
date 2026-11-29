@@ -4,9 +4,57 @@ import { api, fmtDate, fmtTime, mediaUrl } from "@/lib/api";
 import { Badge, Card, ErrorBox } from "@/components/ui";
 import { StoryHeader, useStory } from "@/components/story";
 
+const ACTOR: Record<string, string> = { ctr_agent: "Agent CTR", upload: "Lúc tải lên" };
+const STATUS: Record<string, [string, "ok" | "warn" | "bad" | "info"]> = {
+  ok: ["Đạt", "ok"], wait: ["Chờ đủ số liệu", "info"], cooldown: ["Vừa đổi, đang đo", "info"], low: ["Dưới ngưỡng", "warn"],
+  queued: ["Dưới ngưỡng — lượt sau", "warn"], changed: ["Agent vừa đổi", "ok"], owner: ["Cần bạn xem lại", "bad"], error: ["Lỗi", "bad"],
+};
+
+function ThumbCard({ s, busy, call, note, setNote }: { s: any; busy: string; call: (k: string, fn: () => Promise<any>) => Promise<void>; note: any; setNote: (v: any) => void }) {
+  const r = s.render; const t = s.thumbnail || {}; const m = t.ctr;
+  const run = (k: string, path: string, json: any) => call(k, async () => { setNote(await api(`/api/stories/${s.id}/thumbnail/${path}`, { method: "POST", json })); });
+  const st = m ? STATUS[m.status] : null;
+  return (
+    <Card title="Thumbnail (1280×720)" right={m && m.ctr_pct !== null && m.ctr_pct !== undefined
+      ? <Badge kind={m.ctr_pct >= (t.threshold_pct ?? 4) ? "ok" : "warn"}>CTR {m.ctr_pct}% · {Number(m.impressions).toLocaleString("vi-VN")} lượt hiển thị</Badge>
+      : <Badge>CTR chưa có số liệu</Badge>}>
+      <div className="thumbs">{r.thumbnails.map((u: string, i: number) => (
+        <div key={u}>
+          <img src={mediaUrl(u)} alt={`thumbnail ${i === 0 ? "A" : "B"}`} />
+          <div className="row small" style={{ marginTop: 4 }}>
+            <b>{i === 0 ? "A" : "B"}</b>
+            {t.on_youtube_index === i && <Badge kind="ok">Đang dùng trên YouTube</Badge>}
+            <button className="right" disabled={!!busy || t.on_youtube_index === i} onClick={() => run(`up${i}`, "upload", { index: i })}
+              title={t.can_push ? "Đặt ảnh này lên video trên YouTube" : "Video chưa tải lên: chọn ảnh này để dùng khi tải lên"}>
+              {busy === `up${i}` ? "Đang đăng…" : t.can_push ? "Đăng lên video" : "Dùng ảnh này"}</button>
+          </div>
+        </div>))}</div>
+      <div className="row" style={{ marginTop: 10 }}>
+        <button disabled={!!busy} onClick={() => run("rg", "regenerate", { upload: false })}>{busy === "rg" ? "Đang thiết kế…" : "🔄 Tạo lại thumbnail"}</button>
+        <button className="primary" disabled={!!busy || !t.can_push} onClick={() => run("rgu", "regenerate", { upload: true, variant: 0 })}
+          title={t.can_push ? "" : "Chỉ bật khi video đã tải lên YouTube"}>{busy === "rgu" ? "Đang tạo & đăng…" : "🔄 Tạo lại & đăng lên video"}</button>
+      </div>
+      <p className="small muted">Tạo lại: Phòng Đạo diễn chọn góc nhìn khác các bản cũ — gây tò mò, khớp từ khoá tiêu đề, không sai sự thật. Chỉ đổi ảnh, không đổi tiêu đề, mô tả hay quyền riêng tư.
+        Mỗi lần đăng tốn 50 đơn vị quota YouTube; kênh cần xác minh số điện thoại để dùng thumbnail tùy chỉnh.</p>
+      {note && <p className="small">{note.headline && <>Chữ mới: <b>{note.headline}</b>. </>}
+        {note.uploaded ? <Badge kind="ok">Đã đặt lên YouTube</Badge> : note.upload_error ? <Badge kind="bad">{note.upload_error}</Badge> : note.note || "Đã tạo, chưa đăng lên video."}
+        {note.ai_note && !note.ai_background && <span className="muted"> · Nền AI: {note.ai_note}</span>}</p>}
+      <p className="small">Agent CTR: {t.agent_enabled ? <>tự đổi khi CTR dưới <b>{t.threshold_pct}%</b></> : <Badge kind="warn">đang tắt</Badge>}
+        {st && <> · <Badge kind={st[1]}>{st[0]}</Badge> <span className="muted">{m.note}</span></>}
+        {m?.at && <span className="muted"> · kiểm tra {fmtDate(m.at)}</span>} · <a href="/growth/">Bảng CTR</a></p>
+      {t.history?.length > 0 && <details><summary className="small">Lịch sử thumbnail ({t.history.length})</summary>
+        <table><tbody>{t.history.map((h: any, i: number) => <tr key={i}><td className="small">{fmtDate(h.at)}</td>
+          <td className="small">{ACTOR[h.actor] || h.actor}</td><td className="small"><b>{h.headline || "—"}</b> {h.reason && <span className="muted">{h.reason}</span>}</td>
+          <td>{h.uploaded ? <Badge kind="ok">trên YouTube</Badge> : h.error ? <Badge kind="bad">lỗi</Badge> : <Badge>chỉ tạo</Badge>}</td></tr>)}</tbody></table>
+      </details>}
+    </Card>
+  );
+}
+
 function Review() {
   const { data: s, error, reload } = useStory();
   const [err, setErr] = useState<any>(null); const [busy, setBusy] = useState(""); const [confirm, setConfirm] = useState(false);
+  const [note, setNote] = useState<any>(null);
   const r = s?.render; const seo = s?.seo; const up = s?.uploads?.[0];
   const call = async (k: string, fn: () => Promise<any>) => { setBusy(k); setErr(null); try { await fn(); await reload(); } catch (e) { setErr(e); } finally { setBusy(""); } };
   const canUpload = s?.state === "READY_TO_UPLOAD";
@@ -23,7 +71,7 @@ function Review() {
             {r && <p className="small muted">{r.width}×{r.height} · {fmtTime(r.duration)} · SHA-256 {r.sha256?.slice(0, 16)}… · <a href={mediaUrl(r.video_url)}>tải MP4 1080p</a> · <a href={mediaUrl(r.srt_url)}>phụ đề .srt</a></p>}
           </Card>
           {r && <Card title="Media QA">{r.qa?.checks?.map((c: any, i: number) => <div key={i} className="check"><span className="i">{c.ok ? "✅" : "⛔"}</span><span>{c.name} <span className="muted small">{c.detail}</span></span></div>)}</Card>}
-          {r && <Card title="Thumbnail (1280×720)"><div className="thumbs">{r.thumbnails.map((t: string, i: number) => <img key={i} src={mediaUrl(t)} alt={`thumbnail ${i}`} />)}</div></Card>}
+          {r && <ThumbCard s={s} busy={busy} call={call} note={note} setNote={setNote} />}
         </div>
         <div>
           <Card title="SEO">

@@ -279,6 +279,10 @@ def purge_demo_data(session: Session, actor: str, *, force: bool = False) -> dic
     rm(ChannelMetricDay, ChannelMetricDay.is_demo.is_(True))
     rm(VideoMetric, VideoMetric.is_demo.is_(True))
     rm(GrowthPlan, GrowthPlan.is_demo.is_(True))
+    from .models import ThumbnailChange, VideoReachDay
+
+    rm(VideoReachDay, VideoReachDay.is_demo.is_(True))  # CTR giả lập + lịch sử đổi thumbnail của video DEMO
+    rm(ThumbnailChange, ThumbnailChange.is_demo.is_(True))
     if had_demo_plan:
         from .models import AppSetting as _AS
 

@@ -9,7 +9,9 @@ Mỗi lần chạy (lịch hằng ngày hoặc bấm tay):
 5. Hằng tuần: bản ghi nhớ chiến lược do Claude (Haiku) viết, qua Ban Tài chính. Định hướng nội dung trong bản ghi nhớ
    được đưa vào kịch bản như ghi chú biên tập, không phải dữ kiện.
 
-Bất biến giữ nguyên: không tự công khai video, không sửa video trên kênh, không tự tăng trần chi tiêu.
+Bất biến giữ nguyên: không tự công khai video, không sửa tiêu đề/mô tả/video trên kênh, không tự tăng trần chi tiêu.
+Ngoại lệ duy nhất (chủ kênh yêu cầu 29/11/2026): agent CTR (agents/thumb_ctr.py) được đổi ẢNH THUMBNAIL của video app đã
+đăng khi CTR dưới ngưỡng; tắt được ở Thiết lập → Thumbnail.
 """
 from __future__ import annotations
 
@@ -372,7 +374,8 @@ Luật bắt buộc (vi phạm có thể làm kênh mất kiếm tiền):
 - Chỉ cách hợp lệ theo chính sách YouTube: KHÔNG mua lượt xem/người đăng ký, KHÔNG sub4sub, KHÔNG tự xem/click, KHÔNG nội dung
   lặp lại hay sản xuất hàng loạt kém giá trị, KHÔNG tiêu đề/thumbnail sai sự thật, KHÔNG bịa dữ kiện. Kênh dùng giọng AI nên
   mỗi video phải có giá trị phân tích riêng, khác biệt rõ.
-- Ứng dụng KHÔNG tự công khai video và KHÔNG tự sửa video trên kênh; việc đó ghi `who: "owner"`.
+- Ứng dụng KHÔNG tự công khai video và KHÔNG tự sửa tiêu đề/mô tả/video trên kênh; việc đó ghi `who: "owner"`. Riêng ảnh
+  thumbnail: agent CTR đã tự thiết kế lại khi CTR dưới ngưỡng, nên đừng đề xuất chủ kênh tự đổi thumbnail từng video.
 - Không đề xuất vượt trần ngân sách AI; nếu cần thêm tiền, nói rõ là việc của chủ kênh.
 - Chỉ dựa vào số liệu được cung cấp; nếu thiếu dữ liệu thì nói thiếu, không đoán con số.
 

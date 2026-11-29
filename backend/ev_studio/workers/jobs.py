@@ -682,12 +682,10 @@ def render_job(session: Session, story: Story, p: Providers) -> dict:
 
 # ------------------------------------------------------------------ 9. SEO + thumbnail
 
-def seo_job(session: Session, story: Story, p: Providers) -> dict:
-    sv = current_script(session, story)
-    r = session.get(Render, story.current_render_id)
-    news = story.news_item
-    content = sv.content
-    title = content["title_options"][content["selected_title_index"]]["title"]
+def thumbnail_inputs(session: Session, story: Story, sv: ScriptVersion, r: Render) -> dict:
+    """Đầu vào dựng thumbnail (dùng chung cho SEO job, nút "Tạo lại" và agent CTR): ảnh nền từ video, cảnh chính, câu mở đầu."""
+    import json as _json
+
     d = Path(r.path).parent
     used_ids = [i for sc in session.scalars(select(Scene).where(Scene.story_id == story.id, Scene.script_version_id == sv.id)
                                               .order_by(Scene.idx)) for i in sc.asset_ids]
@@ -701,37 +699,60 @@ def seo_job(session: Session, story: Story, p: Providers) -> dict:
         vid = next((a for a in photos if a.media_type == "video" and a.local_path and Path(a.local_path).exists()
                     and renderer.is_landscape_enough(Path(a.local_path), "video")), None)
         if vid is not None:
-            photo = renderer.still_from_video(Path(vid.local_path), 1.5, d / "thumbnail_source.jpg")
+            src = d / "thumbnail_source.jpg"
+            photo = src if src.exists() else renderer.still_from_video(Path(vid.local_path), 1.5, src)
             pick = vid
-    illus = bool(pick and pick.is_illustration)
-    # Thumbnail theo PROMPT MẪU của chủ kênh: Phòng Đạo diễn viết prompt ảnh + chữ lớn, AI vẽ nền (A), ảnh từ video làm nền (B)
-    import json as _json
-
     s = get_settings()
     plan_file = _plan_path(story, sv)
     plan = _json.loads(plan_file.read_text(encoding="utf-8")).get("plan", []) if plan_file.exists() else []
     scene_en = next((x.get("image_prompt_en") or x.get("query_en") for x in plan if x.get("image_prompt_en") or x.get("query_en")), "")
     hook = re.split(r"(?<=[.!?])\s", (sv.spoken_script or "").strip(), maxsplit=1)[0][:300]
-    brain = None
-    if not story.is_demo:
-        try:
-            brain = getattr(p.get_writer(), "brain", None)
-        except BlockedByCredentials:
-            brain = None
-    brief = thumbnail.make_brief(title=title, topic=story.topic, hook=hook, scene_en=scene_en, pillar=story.pillar,
-                                 brain=brain, story_id=story.id)
-    ai_bg, ai_note = thumbnail.ai_background(brief, s.artifacts_dir / "_ai_cache", session, story.id)
     ch = session.get(Channel, story.channel_id) if story.channel_id else None
     brand = s.channel_brand or (ch.title.replace("[DEMO] ", "") if ch and ch.title else "")
-    common = dict(headline=brief["headline"], highlight=brief["highlight"], brand=brand)
+    return {"photo": photo, "illus": bool(pick and pick.is_illustration), "photos": photos, "scene_en": scene_en, "hook": hook,
+            "brand": brand, "dir": d}
+
+
+def thumbnail_brain(story: Story, p: Providers):
+    if story.is_demo:
+        return None
+    try:
+        return getattr(p.get_writer(), "brain", None)
+    except BlockedByCredentials:
+        return None
+
+
+def build_thumbnails(session: Session, story: Story, inp: dict, brief: dict, prefix: str = "thumbnail", seed: int = 7) -> tuple[list[Path], dict]:
+    """Ảnh nền AI theo brief (A), ảnh từ video (B) → 2 file JPG 1280×720. Trả (đường dẫn, brief kèm ghi chú ảnh nền)."""
+    import json as _json
+
+    s = get_settings()
+    d, photo, illus = inp["dir"], inp["photo"], inp["illus"]
+    ai_bg, ai_note = thumbnail.ai_background(brief, s.artifacts_dir / "_ai_cache", session, story.id, seed=seed)
+    common = dict(headline=brief["headline"], highlight=brief["highlight"], brand=inp["brand"])
     bg_a, bg_b = (ai_bg or photo), (photo or ai_bg)
-    t1 = thumbnail.make_thumbnail(d / "thumbnail_A.jpg", title, bg_a, "A", story.is_demo, illus and not ai_bg,
+    t1 = thumbnail.make_thumbnail(d / f"{prefix}_A.jpg", "", bg_a, "A", story.is_demo, illus and not ai_bg,
                                   ai_label=bool(ai_bg), **common)
-    t2 = thumbnail.make_thumbnail(d / "thumbnail_B.jpg", title, bg_b, "B", story.is_demo, illus and bg_b == photo,
+    t2 = thumbnail.make_thumbnail(d / f"{prefix}_B.jpg", "", bg_b, "B", story.is_demo, illus and bg_b == photo,
                                   ai_label=bool(ai_bg) and bg_b == ai_bg, **common)
-    (d / "thumbnail_brief.json").write_text(_json.dumps({**brief, "ai_background": str(ai_bg) if ai_bg else None,
-                                                          "ai_note": ai_note}, ensure_ascii=False, indent=1), encoding="utf-8")
-    r.thumbnail_paths = [str(t1), str(t2)]
+    full = {**brief, "ai_background": str(ai_bg) if ai_bg else None, "ai_note": ai_note}
+    (d / f"{prefix}_brief.json").write_text(_json.dumps(full, ensure_ascii=False, indent=1), encoding="utf-8")
+    return [t1, t2], full
+
+
+def seo_job(session: Session, story: Story, p: Providers) -> dict:
+    sv = current_script(session, story)
+    r = session.get(Render, story.current_render_id)
+    news = story.news_item
+    content = sv.content
+    title = content["title_options"][content["selected_title_index"]]["title"]
+    inp = thumbnail_inputs(session, story, sv, r)
+    photos = inp["photos"]
+    # Thumbnail theo PROMPT MẪU của chủ kênh: Phòng Đạo diễn viết prompt ảnh + chữ lớn, AI vẽ nền (A), ảnh từ video làm nền (B)
+    brief = thumbnail.make_brief(title=title, topic=story.topic, hook=inp["hook"], scene_en=inp["scene_en"], pillar=story.pillar,
+                                 brain=thumbnail_brain(story, p), story_id=story.id)
+    paths, _ = build_thumbnails(session, story, inp, brief)
+    r.thumbnail_paths = [str(x) for x in paths]
     # chương theo đoạn văn
     paras = {}
     for t in session.scalars(select(TTSSegment).where(TTSSegment.script_version_id == sv.id).order_by(TTSSegment.idx)):
@@ -866,6 +887,23 @@ def make_youtube_client(session: Session, channel: Channel, p: Providers):
     return GoogleYouTubeClient(credentials_from_json(decrypt_str(channel.oauth_token_encrypted)), on_refresh=on_refresh)
 
 
+def _record_first_thumbnail(session: Session, story: Story, up: YouTubeUpload, path: Path) -> None:
+    """Lịch sử thumbnail: ảnh đặt lúc tải lên (agent CTR đo từ đây, Phòng Đạo diễn tránh lặp lại chữ này)."""
+    import json as _json
+
+    from ..models import ThumbnailChange
+
+    bf = path.with_name(path.name.rsplit("_", 1)[0] + "_brief.json")
+    try:
+        b = _json.loads(bf.read_text(encoding="utf-8")) if bf.exists() else {}
+    except ValueError:
+        b = {}
+    session.add(ThumbnailChange(story_id=story.id, youtube_video_id=up.youtube_video_id, actor="upload", action="upload",
+                                reason="Thumbnail lúc tải lên", headline=b.get("headline"), highlight=b.get("highlight"),
+                                image_prompt=b.get("image_prompt_en"), source=b.get("source"), paths=[str(path)],
+                                uploaded=True, uploaded_path=str(path), is_demo=story.is_demo))
+
+
 def upload_private_job(session: Session, story: Story, p: Providers) -> dict:
     s = get_settings()
     reasons = upload_gate(session, story)
@@ -908,6 +946,7 @@ def upload_private_job(session: Session, story: Story, p: Providers) -> dict:
         try:
             client.set_thumbnail(up.youtube_video_id, Path(r.thumbnail_paths[0]))
             up.thumbnail_set = True
+            _record_first_thumbnail(session, story, up, Path(r.thumbnail_paths[0]))
         except Exception as e:  # thumbnail lỗi không chặn private
             up.error = f"Thumbnail chưa đặt được: {redact(e)}"
     privacy = client.get_privacy(up.youtube_video_id)
