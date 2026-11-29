@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api, fmtDate } from "@/lib/api";
 import { Badge, Card, DemoBanner, ErrorBox, useLoad } from "@/components/ui";
+import { GoalsCard } from "@/components/goals";
 
 const usd = (v: any, d = 2) => (v === null || v === undefined ? "—" : `$${Number(v).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d })}`);
 const num = (v: any) => (v === null || v === undefined ? "—" : Number(v).toLocaleString("vi-VN"));
@@ -96,6 +97,7 @@ export default function Growth() {
         .meter .mark{ position:absolute; top:-2px; bottom:-2px; width:2px; background:var(--fg) }`}</style>
       <h2>Tăng trưởng & KPI</h2>
       <DemoBanner show={p?.is_demo || g.data?.mode === "demo"} />
+      <GoalsCard />
       <ErrorBox error={g.error || err} />
       {ch.connected && !ch.analytics_scope && <div className="error">Kênh được kết nối trước khi có Ban Tăng trưởng nên chưa có quyền đọc Analytics.
         Vào <Link href="/settings/#youtube">Thiết lập → YouTube</Link> → bấm <b>Kết nối kênh YouTube</b> lại và đồng ý các quyền mới (đọc số liệu, đọc doanh thu).</div>}

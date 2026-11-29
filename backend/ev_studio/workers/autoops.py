@@ -18,7 +18,7 @@ import logging
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from ..config import get_settings
 from ..errors import BlockedByCredentials, GateBlocked
@@ -309,13 +309,51 @@ def hold(db, story: Story, actor: str, on: bool = True) -> dict:
 
 # ------------------------------------------------------------------ lượt chạy
 
+CATCHUP_SCAN_EVERY = timedelta(minutes=60)
+
+
+def catch_up(db, providers=None) -> dict:
+    """Bù chỉ tiêu ngày (Autopilot bật, chưa bật Tự động hoàn toàn): còn thiếu so với chỉ tiêu → mở tin tiếp ngay, chạy nền,
+    không chờ tới lượt quét 3 giờ. Hết tin thì quét lại (tối đa 1 lần/giờ). Tối đa `job_concurrency` video chạy cùng lúc."""
+    from ..agents.goals import behind_today
+    from ..models import Source
+    from .executor import running_count
+    from .jobs import autopilot_tick
+
+    if not is_on(db, "autopilot_enabled"):
+        return {"ran": False, "reason": "Autopilot đang tắt"}
+    if not behind_today(db):
+        return {"ran": False, "reason": "Đã đủ chỉ tiêu hôm nay (tính cả video đang làm)"}
+    if running_count() >= max(1, get_settings().job_concurrency):
+        return {"ran": False, "reason": "Đang chạy đủ số video song song"}
+    res = autopilot_tick(db, providers, wait=False)
+    if res.get("ran") or not is_on(db, "scan_schedule_enabled"):
+        return res
+    last = db.scalar(select(func.max(Source.last_fetched_at)))
+    if last is not None and now() - (last if last.tzinfo else last.replace(tzinfo=now().tzinfo)) < CATCHUP_SCAN_EVERY:
+        return res
+    from ..services.ingest import run_scan, scan_writer
+
+    writer, _warn = scan_writer()
+    stats = run_scan(db, writer=writer, actor="catch_up")
+    db.commit()
+    res = autopilot_tick(db, providers, wait=False)
+    return {**res, "scanned_new": stats.get("created", 0)}
+
+
 def tick(providers=None) -> dict:
     from ..db import SessionLocal
     from .jobs import autopilot_tick
 
-    if not full_auto() and not heal_on():
-        return {"ran": False, "reason": "Tự động hoàn toàn và Tự xử lý lỗi đều đang tắt"}
     res: dict = {"ran": True}
+    if not full_auto() and not heal_on():
+        with SessionLocal() as db:  # vẫn bù chỉ tiêu ngày nếu Autopilot bật
+            try:
+                res["catch_up"] = catch_up(db, providers)
+            except Exception:
+                db.rollback()
+                log.exception("Bù chỉ tiêu gặp sự cố", extra={"evcs_source": "scheduler"})
+        return res
     with SessionLocal() as db:
         try:
             res["heal"] = heal(db, providers)
@@ -323,7 +361,12 @@ def tick(providers=None) -> dict:
             db.rollback()
             log.exception("Tự sửa lỗi gặp sự cố", extra={"evcs_source": "scheduler"})
         if not full_auto():
-            return res  # chỉ tự xử lý lỗi; tự công khai / Autopilot thuộc Tự động hoàn toàn
+            try:
+                res["catch_up"] = catch_up(db, providers)
+            except Exception:
+                db.rollback()
+                log.exception("Bù chỉ tiêu gặp sự cố", extra={"evcs_source": "scheduler"})
+            return res  # tự công khai thuộc Tự động hoàn toàn
         try:
             res["publish"] = publish_due(db, providers)
         except Exception:

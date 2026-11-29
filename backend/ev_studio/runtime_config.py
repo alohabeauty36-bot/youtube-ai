@@ -43,6 +43,7 @@ GROUPS = {
     "media": "Kho tư liệu (Pixabay · Pexels · Wikimedia)",
     "ai_images": "Ảnh AI minh họa (Cloudflare / fal.ai)",
     "thumbnail": "Thumbnail (ảnh bìa video)",
+    "ref": "Kênh mẫu (học từ kênh nhiều view)",
     "editorial": "Biên tập & thời lượng",
     "render": "Dựng video & job",
     "security": "Bảo mật dashboard",
@@ -68,7 +69,10 @@ FIELDS: list[ConfigField] = [
     ConfigField("budget_safety_margin", "Phần trăm giữ lại phòng sai số (0.05 = 5%)", "budget", "float"),
     ConfigField("budget_story_max_usd", "Trần chi cho một video (USD)", "budget", "float",
                 help="Gồm ResearchPack, kịch bản và các lần viết lại cho đúng thời lượng."),
-    ConfigField("stories_per_day", "Số tin tối đa mỗi ngày (Autopilot)", "budget", "int"),
+    ConfigField("stories_per_day", "Chỉ tiêu video mỗi ngày (Autopilot)", "budget", "int",
+                help="Số video app phải tải lên mỗi ngày. Ban Tăng trưởng chỉ được NÂNG, không hạ dưới số này. Video hỏng hoặc "
+                     "phải chờ bạn không chiếm suất: Autopilot mở tin khác bù (tối đa gấp đôi chỉ tiêu/ngày, vẫn trong trần ngân sách). "
+                     "Khi chậm tiến độ, Autopilot bù mỗi 10 phút và lấy thêm tin từ ngưỡng shortlist."),
     ConfigField("stories_per_day_min", "Số tin tối thiểu mong muốn mỗi ngày", "budget", "int"),
     ConfigField("model_prices_json", "Bảng giá bổ sung (JSON)", "budget", "text",
                 help='Bắt buộc cho model ChatGPT. Ví dụ {"ten-model": [gia_vao, gia_ra]} USD/1 triệu token.'),
@@ -173,6 +177,13 @@ FIELDS: list[ConfigField] = [
     ConfigField("music_volume_db", "Âm lượng nhạc nền (dB, ví dụ -20)", "render", "float",
                 help="Nhạc lấy từ media_library/music (mỗi file kèm .license.json, ví dụ nhạc tải từ YouTube Audio Library). "
                      "Tự giảm thêm khi có giọng đọc."),
+    ConfigField("hot_news_per_day", "Số video tin nóng mỗi ngày", "ref", "int",
+                help="Mặc định 1. Các suất còn lại của chỉ tiêu video/ngày làm theo Kênh mẫu (trang Kênh mẫu). Chưa thêm kênh mẫu "
+                     "nào, hoặc kênh mẫu hết chủ đề, thì làm tin nóng như cũ."),
+    ConfigField("channel_niche", "Mô tả kênh của bạn (để chọn chủ đề hợp kênh)", "ref", "textarea",
+                help="Phòng Nghiên cứu chỉ lấy những chủ đề của kênh mẫu hợp với mô tả này."),
+    ConfigField("ref_videos_max", "Đọc tối đa bao nhiêu video mỗi kênh mẫu", "ref", "int"),
+    ConfigField("ref_comment_videos", "Đọc bình luận của bao nhiêu video nhiều view nhất", "ref", "int"),
     ConfigField("thumbnail_prompt", "Prompt mẫu tạo ảnh thumbnail", "thumbnail", "textarea",
                 help="Dán prompt mẫu của bạn (tiếng Việt hoặc tiếng Anh). Có thể chèn {title} (tiêu đề video), {topic} (chủ đề), "
                      "{hook} (câu mở đầu), {scene_en} (cảnh chính, tiếng Anh), {pillar} (P1/P2/P3). Phòng Đạo diễn đọc prompt này "
@@ -327,6 +338,12 @@ def save(session, values: dict[str, Any], clear: list[str], actor: str) -> SaveR
         raise ValueError("Số lần tự chạy lại phải trong khoảng 0–10")
     if not 0 <= float(merged.get("kpi_monthly_revenue_usd", 0)) <= 10_000_000:
         raise ValueError("KPI doanh thu tháng phải là số USD không âm")
+    if not 0 <= int(merged.get("hot_news_per_day", 1)) <= 24:
+        raise ValueError("Số video tin nóng mỗi ngày phải trong khoảng 0–24")
+    if not 10 <= int(merged.get("ref_videos_max", 300)) <= 5000:
+        raise ValueError("Số video đọc mỗi kênh mẫu phải trong khoảng 10–5000")
+    if not 0 <= int(merged.get("ref_comment_videos", 15)) <= 100:
+        raise ValueError("Số video đọc bình luận phải trong khoảng 0–100")
     if not 0.5 <= float(merged.get("thumb_ctr_threshold_pct", 4.0)) <= 30:
         raise ValueError("Ngưỡng CTR phải trong khoảng 0,5–30%")
     if not 50 <= int(merged.get("thumb_ctr_min_impressions", 500)) <= 10_000_000:

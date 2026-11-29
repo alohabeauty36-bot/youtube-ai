@@ -207,10 +207,14 @@ def can_start_story(db) -> tuple[bool, str]:
     """Autopilot hỏi trước khi mở tin mới: còn suất trong ngày không, còn đủ tiền cho một video không."""
     from .growth import effective_stories_per_day
 
-    n = story_count_today(db)
-    cap_today = effective_stories_per_day(db)  # kế hoạch Ban Tăng trưởng (nếu tự áp dụng), không thì cấu hình chủ kênh
-    if n >= cap_today:
-        return False, f"Hôm nay đã làm {n}/{cap_today} tin"
+    from .goals import MAX_START_FACTOR, alive_started_today
+
+    cap_today = effective_stories_per_day(db)  # chỉ tiêu chủ kênh; Ban Tăng trưởng chỉ được nâng
+    alive, started = alive_started_today(db)  # video hỏng / phải chờ chủ kênh không chiếm suất → mở tin khác bù
+    if alive >= cap_today:
+        return False, f"Hôm nay đã có {alive}/{cap_today} video (xong hoặc đang làm)"
+    if started >= cap_today * MAX_START_FACTOR:
+        return False, f"Hôm nay đã mở {started} tin (tối đa {cap_today * MAX_START_FACTOR} để bù video hỏng)"
     w = window()
     left_today = day_allowance(db, w) - _spent(db, w.day_start)
     need = avg_story_cost(db)

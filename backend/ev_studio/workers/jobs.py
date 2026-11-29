@@ -1269,7 +1269,15 @@ def create_revision(session: Session, story: Story, note: str, actor: str) -> St
     return new
 
 
-def autopilot_tick(session: Session, providers: Providers | None = None) -> dict:
+def p_writer(providers: Providers | None):
+    try:
+        return (providers or Providers()).get_writer()
+    except BlockedByCredentials:
+        return None
+
+
+def autopilot_tick(session: Session, providers: Providers | None = None, wait: bool = True) -> dict:
+    """Mở MỘT tin mới cho Autopilot. wait=False: chạy pipeline ở nền (dùng khi bù chỉ tiêu mỗi 10 phút)."""
     s = get_settings()
     from .autoops import full_auto, is_on
 
@@ -1281,8 +1289,10 @@ def autopilot_tick(session: Session, providers: Providers | None = None) -> dict
     from ..services.ingest import reapply_fact_mode
 
     reapply_fact_mode(session)  # tin quét trước khi đổi chế độ xử lý tin cũng được xếp lại
-    week = session.scalar(select(func.count(Story.id)).where(Story.mode == "AUTOPILOT_PRIVATE",
-                                                             Story.created_at >= now() - timedelta(days=7))) or 0
+    from ..agents.goals import behind_today, is_dead
+
+    week = sum(1 for st in session.scalars(select(Story).where(Story.mode == "AUTOPILOT_PRIVATE",
+                                                               Story.created_at >= now() - timedelta(days=7))) if not is_dead(st))
     if week >= s.max_videos_per_week:
         return {"ran": False, "reason": f"Đã đạt {s.max_videos_per_week} video/tuần"}
     from ..agents import budget
@@ -1295,12 +1305,28 @@ def autopilot_tick(session: Session, providers: Providers | None = None) -> dict
     used = {x for (x,) in session.execute(select(Story.news_item_id))}
     cands = list(session.scalars(select(NewsItem).where(NewsItem.status == "shortlist", NewsItem.score >= s.score_autopilot)
                                  .order_by(NewsItem.score.desc())))
-    if full_auto() and not [n for n in cands if n.id not in used]:
-        # Tự động hoàn toàn: thiếu tin ≥ ngưỡng Autopilot thì lấy tin trong shortlist (≥ ngưỡng shortlist, vẫn phải đủ claim đã xác minh)
+    if (full_auto() or behind_today(session)) and not [n for n in cands if n.id not in used]:
+        # Tự động hoàn toàn hoặc đang chậm chỉ tiêu ngày: thiếu tin ≥ ngưỡng Autopilot thì lấy tin trong shortlist
+        # (≥ ngưỡng shortlist, vẫn phải đủ claim theo chế độ xử lý tin)
         cands = list(session.scalars(select(NewsItem).where(NewsItem.status == "shortlist", NewsItem.score >= s.score_shortlist)
                                      .order_by(NewsItem.score.desc())))
     w = pillar_weights(session)  # Ban Tăng trưởng: ưu tiên trụ cột đang mang lại doanh thu/lượt xem (không hạ ngưỡng điểm)
+    from ..agents import ref_channels as refc
+
+    cands = [n for n in cands if not refc.is_ref(n)]  # chủ đề kênh mẫu đi theo lịch riêng bên dưới
     cands.sort(key=lambda n: -autopilot_priority(n.score, n.pillar, w))
+    # Lịch: mỗi ngày `hot_news_per_day` video tin nóng, các suất còn lại làm theo Kênh mẫu (chủ đề mới, tự nghiên cứu)
+    origin = refc.next_origin(session)
+    if origin == "ref" or not [n for n in cands if n.id not in used]:
+        try:
+            writer = p_writer(providers)
+            ref = refc.ref_candidate(session, writer)
+        except Exception:  # noqa: BLE001 — kênh mẫu lỗi thì vẫn làm tin nóng
+            log.exception("Kênh mẫu: không chuẩn bị được chủ đề", extra={"evcs_source": "pipeline"})
+            session.rollback()
+            ref = None
+        if ref is not None:
+            cands = [ref, *cands] if origin == "ref" else [*cands, ref]
     for n in cands:
         if n.id in used:
             continue
@@ -1310,9 +1336,16 @@ def autopilot_tick(session: Session, providers: Providers | None = None) -> dict
         st = Story(news_item_id=n.id, pillar=n.pillar or "P1", topic=n.title.replace("[DEMO] ", ""), mode="AUTOPILOT_PRIVATE",
                    autopilot_authorized=True, channel_id=ch.id, is_demo=n.is_demo)
         session.add(st)
+        if refc.is_ref(n):
+            session.flush()
+            refc.attach_story(session, n, st)
         session.commit()
         audit(session, "autopilot", "story.created", "story", st.id, news=n.id, score=n.score)
         session.commit()
+        if not wait:
+            from .executor import submit_pipeline
+
+            return {"ran": True, "story_id": st.id, "queued": submit_pipeline(st.id, "autopilot")}
         res = run_pipeline(st.id, providers)
         return {"ran": True, "story_id": st.id, **res}
     return {"ran": False, "reason": "Không có tin ≥ ngưỡng Autopilot đủ chứng cứ"}

@@ -50,7 +50,12 @@ class Settings(BaseSettings):
     budget_monthly_usd: float = 50.0
     budget_safety_margin: float = 0.05  # giữ lại 5% trần tháng phòng sai số ước tính
     budget_story_max_usd: float = 0.75  # trần chi cho một video (gồm cả các lần viết lại)
-    stories_per_day: int = 3  # Autopilot làm tối đa N tin/ngày
+    stories_per_day: int = 3  # CHỈ TIÊU video/ngày của chủ kênh (Ban Tăng trưởng chỉ được nâng); Autopilot bù khi chậm
+    hot_news_per_day: int = 1  # mỗi ngày N video tin nóng; các suất còn lại của chỉ tiêu làm theo Kênh mẫu (nếu có)
+    ref_videos_max: int = 300  # đọc tối đa N video mỗi kênh mẫu (~1 đơn vị quota YouTube / 50 video)
+    ref_comment_videos: int = 15  # đọc bình luận nổi bật của N video nhiều view nhất
+    channel_niche: str = ("Kênh YouTube tiếng Việt độc lập về VinFast và xe điện. Ba trụ cột: P1 trước khi mua xe, P2 mẹo dùng và "
+                          "tối ưu chi phí, P3 trạm sạc, thị trường và chính sách. Video phân tích dài ≥ 10 phút, giọng đọc AI.")
     stories_per_day_min: int = 2  # mục tiêu tối thiểu; ngân sách ngày luôn chừa đủ cho số tin này
     model_prices_json: str = ""  # ghi đè/bổ sung giá: {"ten-model": [gia_vao, gia_ra]} USD/1M token
 

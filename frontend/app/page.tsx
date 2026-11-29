@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { api } from "@/lib/api";
 import { Badge, Card, DemoBanner, ErrorBox, STATE_LABEL, ScanResult, useLoad } from "@/components/ui";
+import { GoalsCard } from "@/components/goals";
 
 export default function Dashboard() {
   const { data, error, reload } = useLoad<any>("/api/dashboard");
@@ -18,6 +19,7 @@ export default function Dashboard() {
       <h2>Bảng điều khiển</h2>
       <DemoBanner show={data?.mode === "demo"} />
       <ErrorBox error={error || err} />
+      <GoalsCard compact />
       <Card title="Tự động hoàn toàn" right={<Badge kind={st?.full_auto ? "ok" : "info"}>{st?.full_auto ? "Đang bật" : "Đang tắt"}</Badge>}>
         <div className="row">
           <span className="small">{st?.full_auto

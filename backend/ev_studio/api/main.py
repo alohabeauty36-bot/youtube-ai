@@ -1397,6 +1397,217 @@ def growth_overview(db: Session = Depends(get_db), actor: Actor = Depends(curren
     }
 
 
+# ------------------------------------------------------------------ Kênh mẫu
+
+class RefChannelIn(BaseModel):
+    url: str = Field(..., min_length=3, max_length=500)
+    note: str = Field("", max_length=2000)
+
+
+def _ref_overview(db: Session) -> dict:
+    from ..agents import ref_channels as refc
+    from ..agents.growth import effective_stories_per_day
+    from ..models import RefChannel
+
+    s = get_settings()
+    return {"channels": [refc.serialize(db, rc) for rc in db.scalars(select(RefChannel).order_by(RefChannel.created_at.desc()))],
+            "mix": refc.today_mix(db), "hot_per_day": s.hot_news_per_day, "target_per_day": effective_stories_per_day(db),
+            "next": refc.next_origin(db), "best_topics": refc.best_topics(db)}
+
+
+@app.get("/api/ref-channels")
+def ref_channels_list(db: Session = Depends(get_db), actor: Actor = Depends(current_actor)):
+    return _ref_overview(db)
+
+
+@app.post("/api/ref-channels")
+def ref_channels_add(body: RefChannelIn, db: Session = Depends(get_db), actor: Actor = Depends(require_owner)):
+    """Thêm kênh mẫu → đọc toàn bộ video công khai + bình luận nổi bật → Phòng Nghiên cứu lập chủ đề mới (chạy nền)."""
+    from ..agents import ref_channels as refc
+    from ..models import RefChannel
+    from ..services.youtube.channel_reader import parse_channel_url
+    from ..workers.executor import submit_callable
+
+    parse_channel_url(body.url)  # link sai → báo ngay
+    url = body.url.strip()
+    rc = db.scalar(select(RefChannel).where(RefChannel.url == url))
+    if rc is None:
+        rc = RefChannel(url=url, note=body.note.strip())
+        db.add(rc)
+    else:
+        rc.note, rc.enabled = body.note.strip() or rc.note, True
+    audit(db, actor.name, "ref_channel.add", "ref_channel", rc.id, url=url)
+    db.commit()
+    submit_callable(f"ref:{rc.id}", lambda rid=rc.id: refc.read_and_analyze(rid))
+    return refc.serialize(db, rc)
+
+
+class RefBulkIn(BaseModel):
+    urls: str = Field(..., min_length=3, max_length=20000)  # mỗi dòng một link (hoặc cách nhau bằng dấu phẩy/khoảng trắng)
+    note: str = Field("", max_length=2000)
+
+
+@app.post("/api/ref-channels/bulk")
+def ref_channels_bulk(body: RefBulkIn, db: Session = Depends(get_db), actor: Actor = Depends(require_owner)):
+    """Thêm cả danh sách kênh mẫu: đọc + phân tích LẦN LƯỢT từng kênh (chạy nền), rồi chấm điểm chung mọi chủ đề."""
+    import re as _re
+
+    from ..agents import ref_channels as refc
+    from ..errors import GateBlocked as _GB
+    from ..models import RefChannel
+    from ..services.youtube.channel_reader import parse_channel_url
+    from ..workers.executor import submit_callable
+
+    links = [x.strip() for x in _re.split(r"[\s,;]+", body.urls) if x.strip()]
+    added, invalid, ids = [], [], []
+    for url in dict.fromkeys(links):
+        try:
+            parse_channel_url(url)
+        except _GB as e:
+            invalid.append({"url": url, "error": str(e)})
+            continue
+        rc = db.scalar(select(RefChannel).where(RefChannel.url == url))
+        if rc is None:
+            rc = RefChannel(url=url, note=body.note.strip())
+            db.add(rc)
+            db.flush()
+        rc.enabled, rc.status, rc.error = True, "new", None
+        ids.append(rc.id)
+        added.append(url)
+    if len(ids) > 50:
+        raise HTTPException(400, "Tối đa 50 kênh mỗi lần")
+    audit(db, actor.name, "ref_channel.bulk_add", "ref_channel", None, count=len(ids), invalid=len(invalid))
+    db.commit()
+
+    def run_all(rids=tuple(ids)):
+        for rid in rids:
+            refc.read_and_analyze(rid)
+
+    queued = submit_callable(f"ref:bulk:{ids[0]}", run_all) if ids else None
+    return {"added": added, "invalid": invalid, "queued": queued}
+
+
+@app.post("/api/ref-channels/{rid}/refresh")
+def ref_channels_refresh(rid: str, db: Session = Depends(get_db), actor: Actor = Depends(require_owner)):
+    from ..agents import ref_channels as refc
+    from ..models import RefChannel
+    from ..workers.executor import submit_callable
+
+    rc = db.get(RefChannel, rid)
+    if rc is None:
+        raise HTTPException(404, "Không có kênh mẫu này")
+    rc.status, rc.error = "reading", None
+    db.commit()
+    return {"queued": submit_callable(f"ref:{rid}", lambda: refc.read_and_analyze(rid))}
+
+
+class RefChannelPatch(BaseModel):
+    enabled: bool | None = None
+    note: str | None = Field(None, max_length=2000)
+
+
+@app.patch("/api/ref-channels/{rid}")
+def ref_channels_patch(rid: str, body: RefChannelPatch, db: Session = Depends(get_db), actor: Actor = Depends(require_owner)):
+    from ..agents import ref_channels as refc
+    from ..models import RefChannel
+
+    rc = db.get(RefChannel, rid)
+    if rc is None:
+        raise HTTPException(404, "Không có kênh mẫu này")
+    if body.enabled is not None:
+        rc.enabled = body.enabled
+    if body.note is not None:
+        rc.note = body.note
+    db.commit()
+    refc.rescore_all(db)  # bật/tắt kênh đổi điểm "cùng chủ đề ở kênh khác"
+    return refc.serialize(db, rc)
+
+
+@app.delete("/api/ref-channels/{rid}")
+def ref_channels_delete(rid: str, db: Session = Depends(get_db), actor: Actor = Depends(require_owner)):
+    """Xoá kênh mẫu khỏi danh sách (video đã làm từ chủ đề của nó vẫn giữ nguyên)."""
+    from sqlalchemy import delete as _del
+
+    from ..models import RefChannel, RefTopic, RefVideo
+
+    rc = db.get(RefChannel, rid)
+    if rc is None:
+        raise HTTPException(404, "Không có kênh mẫu này")
+    db.execute(_del(RefVideo).where(RefVideo.ref_channel_id == rid))
+    db.execute(_del(RefTopic).where(RefTopic.ref_channel_id == rid, RefTopic.status.in_(["new", "ready", "failed", "skipped"])))
+    db.delete(rc)
+    audit(db, actor.name, "ref_channel.delete", "ref_channel", rid)
+    db.commit()
+    from ..agents import ref_channels as refc
+
+    refc.rescore_all(db)
+    return {"ok": True}
+
+
+@app.post("/api/ref-topics/{tid}/make")
+def ref_topic_make(tid: str, db: Session = Depends(get_db), actor: Actor = Depends(require_owner)):
+    """Làm video ngay từ một chủ đề: tự nghiên cứu (nếu chưa) → tạo video Autopilot (tải lên RIÊNG TƯ) chạy nền."""
+    from ..agents import ref_channels as refc
+    from ..models import RefTopic
+    from ..providers import Providers
+    from ..workers.executor import submit_pipeline
+    from ..workers.jobs import p_writer
+
+    t = db.get(RefTopic, tid)
+    if t is None:
+        raise HTTPException(404, "Không có chủ đề này")
+    if t.status in ("used",) and t.story_id:
+        return {"story_id": t.story_id, "already": True}
+    ch = db.scalar(select(Channel).where(Channel.selected.is_(True)))
+    if ch is None:
+        raise HTTPException(409, "Chưa chọn kênh đích")
+    n = db.get(NewsItem, t.news_item_id) if t.status == "ready" and t.news_item_id else None
+    if n is None:
+        t.status = "new"
+        n = refc.prepare_topic(db, t, p_writer(Providers()))
+    if n is None:
+        raise HTTPException(409, t.error or "Không tìm được tư liệu cho chủ đề này")
+    st = Story(news_item_id=n.id, pillar=n.pillar or "P1", topic=n.title.replace("[DEMO] ", ""), mode="AUTOPILOT_PRIVATE",
+               autopilot_authorized=True, channel_id=ch.id, is_demo=n.is_demo)
+    db.add(st)
+    db.flush()
+    refc.attach_story(db, n, st)
+    audit(db, actor.name, "ref_topic.make", "story", st.id, topic=t.id)
+    db.commit()
+    return {"story_id": st.id, "queued": submit_pipeline(st.id, actor.name)}
+
+
+@app.post("/api/ref-topics/{tid}/skip")
+def ref_topic_skip(tid: str, db: Session = Depends(get_db), actor: Actor = Depends(require_owner)):
+    from ..models import RefTopic
+
+    t = db.get(RefTopic, tid)
+    if t is None:
+        raise HTTPException(404, "Không có chủ đề này")
+    t.status = "skipped" if t.status != "skipped" else "new"
+    db.commit()
+    return {"status": t.status}
+
+
+@app.get("/api/goals")
+def goals_status(db: Session = Depends(get_db), actor: Actor = Depends(current_actor)):
+    """Mục tiêu & tiến độ: chỉ tiêu video ngày/tuần/tháng, lượt xem/doanh thu/YPP theo KPI, điểm nghẽn kèm cách sửa."""
+    from ..agents.goals import status
+
+    return status(db)
+
+
+@app.post("/api/goals/catch-up")
+def goals_catch_up(db: Session = Depends(get_db), actor: Actor = Depends(require_owner)):
+    """Bù chỉ tiêu ngay (không đợi 10 phút): mở tin tiếp theo nếu hôm nay còn thiếu."""
+    from ..workers.autoops import catch_up
+
+    res = catch_up(db)
+    audit(db, actor.name, "goals.catch_up", "system", None, ran=bool(res.get("ran")), reason=str(res.get("reason", "")))
+    db.commit()
+    return res
+
+
 class GrowthRunIn(BaseModel):
     memo: bool = False  # viết lại bản ghi nhớ chiến lược ngay (tốn một lần gọi Claude Haiku)
 

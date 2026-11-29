@@ -159,6 +159,29 @@ Cài trò: cài Ollama → `ollama pull qwen2.5:7b-instruct` → **Thiết lập
 
 Dùng thêm ChatGPT: nhập OpenAI API key, tên model, và **bắt buộc** khai giá trong *Bảng giá bổ sung*, ví dụ `{"ten-model": [gia_vao, gia_ra]}` (USD/1 triệu token). Không biết giá thì Ban Tài chính từ chối gọi.
 
+### Kênh mẫu — học từ kênh nhiều view, làm video mới cho kênh mình
+
+Menu **Kênh mẫu**: dán **cả danh sách kênh**, mỗi dòng một link (`https://www.youtube.com/@tenkenh`, `/channel/UC…`, `/c/…` hoặc link một video của kênh; tối đa 50 kênh mỗi lần) → **Đọc & review các kênh**. App đọc và phân tích lần lượt từng kênh rồi **xếp hạng chung mọi chủ đề** ở bảng *⭐ Nội dung đáng làm nhất*. Điểm 0–100 gồm: video mẫu vượt mức bình thường của chính kênh đó bao nhiêu lần (40 điểm; kênh nhỏ có video bùng nổ không thua kênh lớn), Phòng Nghiên cứu chấm độ hợp kênh 1–10 (30), độ mới của video mẫu (15), số câu hỏi khán giả còn bỏ ngỏ (15), cộng 10 điểm cho mỗi kênh mẫu khác cũng hút view với chủ đề đó (tối đa 20). Autopilot làm theo thứ tự điểm này.
+1. **Đọc** (chỉ đọc, YouTube Data API bằng kênh bạn đã kết nối): toàn bộ video công khai (tối đa `ref_videos_max`, mặc định 300) — tiêu đề, mô tả, tag, thời lượng, lượt xem/thích/bình luận — và bình luận nổi bật của 15 video nhiều view nhất. YouTube không cho đọc lời thoại/phụ đề video của kênh khác, và app cũng không cần.
+2. **Phân tích** (Phòng Nghiên cứu): vì sao kênh nhiều view (chủ đề, kiểu tiêu đề, độ dài, khán giả) và **10–15 chủ đề mới** hợp với *Mô tả kênh của bạn*: góc nhìn khác, đào sâu hơn, trả lời câu hỏi người xem còn bỏ ngỏ. Chủ đề gần như chép tiêu đề video mẫu bị loại.
+3. **Tự nghiên cứu**: mỗi chủ đề tìm tư liệu từ nguồn gốc (Wikipedia/SearXNG/Brave như Phòng Bài luận + tin báo đã quét), tách dữ kiện có trích nguồn rồi đi qua đúng quy trình video dài ≥ 10 phút → tải lên RIÊNG TƯ. Kịch bản được dặn không nhắc, không chép kênh mẫu. Không tìm được tư liệu → chủ đề "Thiếu tư liệu", không bịa video.
+4. **Lịch mỗi ngày**: `hot_news_per_day` video **tin nóng** (mặc định 1), các suất còn lại của chỉ tiêu (mặc định 3 − 1 = 2) **theo kênh mẫu**, chủ đề điểm cao nhất làm trước. Chưa có kênh mẫu / hết chủ đề → làm tin nóng như cũ. Kênh mẫu tự đọc lại mỗi 7 ngày hoặc khi còn dưới 3 chủ đề. Mỗi chủ đề có nút **Làm video ngay** / **Bỏ qua**.
+
+Vì sao không chép: YouTube coi video làm lại từ nội dung người khác là *nội dung dùng lại* (không cho kiếm tiền), và chủ kênh gốc có thể báo vi phạm bản quyền. Chủ đề và ý tưởng thì không ai giữ bản quyền.
+
+### 🎯 Mục tiêu kênh — chỉ tiêu rõ ràng, đo bằng số liệu thật
+
+Thẻ **🎯 Mục tiêu kênh** ở đầu Bảng điều khiển và trang Tăng trưởng & KPI:
+- **Chỉ tiêu video**: hôm nay / 7 ngày / tháng (mặc định **3 video/ngày** = Thiết lập → Ngân sách AI → *Chỉ tiêu video mỗi ngày*). Video tính là **xong khi đã tải lên YouTube**, không phải khi mới bắt đầu. Có nhịp theo giờ (đủ chỉ tiêu trước 20:00), số video còn cần mỗi ngày để đủ chỉ tiêu tháng, biểu đồ 7 ngày.
+- **Mục tiêu kênh theo KPI** (từ Ban Tăng trưởng): lượt xem/ngày cần có, doanh thu tháng + dự báo, người đăng ký và giờ xem cho YPP kèm tốc độ hiện tại và số ngày ước tính để đạt.
+- **Điểm nghẽn** xếp từ nặng tới nhẹ, có nút sửa: Autopilot/lịch quét tắt, thiếu tin đủ điểm, ngân sách không đủ cho chỉ tiêu (kèm số tiền cần), trần video/tuần, máy dựng chậm (giờ máy mỗi video → tối đa bao nhiêu video/ngày), video chờ bạn xử lý, video riêng tư chờ công khai, YouTube khoá riêng tư (project chưa audit), chưa đặt KPI.
+- Mỗi sáng gửi Telegram: hôm qua đạt bao nhiêu, chỉ tiêu hôm nay, điểm nghẽn.
+
+Cách app giữ đúng chỉ tiêu:
+- Chỉ tiêu của bạn là **sàn**: Ban Tăng trưởng chỉ được nâng (khi KPI cần nhiều video hơn), không hạ. Thiếu ngân sách thì báo rõ, không lặng lẽ làm ít đi.
+- **Video hỏng hoặc phải chờ bạn không chiếm suất**: Autopilot mở tin khác để bù (tối đa gấp đôi chỉ tiêu mỗi ngày, vẫn trong trần ngân sách).
+- **Bù mỗi 10 phút**: còn thiếu so với chỉ tiêu thì mở tin tiếp theo ngay, chạy nền (không đợi lượt quét 3 giờ), tối đa *Số job chạy song song*; hết tin thì quét lại (tối đa 1 lần/giờ); đang chậm thì lấy thêm tin từ ngưỡng shortlist. Nút **Bù chỉ tiêu ngay** làm việc này tức thì.
+
 ### Ban Tăng trưởng — theo dõi kênh và chạy theo KPI doanh thu tháng
 Trang **Tăng trưởng & KPI**: nhập KPI doanh thu quảng cáo mỗi tháng (USD). Ban Tăng trưởng đọc **YouTube Analytics** của kênh qua OAuth chính thức (chỉ đọc), mỗi sáng 6:23 hoặc khi bấm **Đồng bộ & lập kế hoạch**:
 
