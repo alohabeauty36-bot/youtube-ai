@@ -61,7 +61,7 @@ Giữ nguyên: cấu hình và key đã nhập, **sổ cái ngân sách** (tiề
 
 **Truy cập:** khi mở trên chính máy chạy ứng dụng (127.0.0.1), bạn không cần mật khẩu. Khi truy cập từ máy khác, ứng dụng yêu cầu mật khẩu chủ kênh hoặc biên tập viên. Nếu ứng dụng nằm sau reverse proxy, các request có header proxy **không** được tin là truy cập cục bộ.
 
-**Dành cho lập trình viên:** `make test` chạy 211 test. `make demo` chạy toàn tuyến DEMO 10 phút. Docker: `docker compose up -d --build` (Postgres + Redis + worker VieNeu), rồi mở http://localhost:8010.
+**Dành cho lập trình viên:** `make test` chạy 220 test. `make demo` chạy toàn tuyến DEMO 10 phút. Docker: `docker compose up -d --build` (Postgres + Redis + worker VieNeu), rồi mở http://localhost:8010.
 
 ### Windows 11
 Nên dùng WSL2 (Ubuntu) với Docker Desktop. Cách native cũng chạy được với Python 3.12, FFmpeg (gyan.dev, có libass) và `pip install vieneu` (CPU/ONNX). GPU CUDA trên Windows cần cài `torch==2.8.0` cu128 trước, theo README của VieNeu.
@@ -73,6 +73,10 @@ Nên dùng WSL2 (Ubuntu) với Docker Desktop. Cách native cũng chạy đượ
 ## 3c. Tự động hoàn toàn
 Một công tắc trên **Bảng điều khiển** (hoặc Thiết lập → Tự động hoàn toàn). Khi bật, mỗi 10 phút app tự làm:
 - **Quét tin và Autopilot**: lịch quét và Autopilot được coi là đang bật. Thiếu tin ≥ 80 điểm thì lấy tin trong shortlist (≥ 75 điểm), vẫn bắt buộc có dữ kiện trọng yếu có nguồn. Số video/ngày theo Ban Tăng trưởng, luôn trong trần ngân sách AI.
+
+### Thumbnail theo prompt mẫu của bạn
+
+Thiết lập → tab **Thumbnail**: dán **prompt mẫu** (tiếng Việt hoặc tiếng Anh; có thể chèn `{title}` tiêu đề video, `{topic}` chủ đề, `{hook}` câu mở đầu, `{scene_en}` cảnh chính bằng tiếng Anh, `{pillar}` P1/P2/P3). Với mỗi video, **Phòng Đạo diễn** (Claude Haiku, ~0,001 USD) đọc prompt mẫu + nội dung video rồi viết prompt ảnh tiếng Anh riêng và **2–5 chữ lớn** cho thumbnail (không bịa số liệu không có trong tiêu đề). Ảnh nền do **Cloudflare (miễn phí) → fal.ai** vẽ theo prompt đó; chưa có key thì dùng ảnh/khung hình từ video. Chữ dựng bằng font **Inter Display Black** (SIL OFL, đủ dấu tiếng Việt): rất lớn, viền đen dày, bóng đổ, một từ tô vàng (phương án A) hoặc trên khối đỏ (B), nền tối dần phía sau chữ, logo kênh góc trên, nhãn "Ảnh minh họa AI" khi nền là ảnh AI. Nút **"Tạo thử thumbnail"** trong tab cho xem ngay hai phương án (tốn 1 ảnh AI). Prompt và chữ Phòng Đạo diễn đã viết lưu ở `thumbnail_brief.json` cạnh file video.
 
 ### Bỏ qua mọi kiểm tra (mặc định bật từ 27/11/2026)
 
@@ -189,7 +193,7 @@ prompts/pillars/P1|P2|P3.md       hồ sơ trụ cột
 prompts/reference/…               Mục IV nguyên văn (tham khảo văn phong)
 frontend/                         Next.js 15 + TypeScript (xuất tĩnh → backend/ev_studio/web_dist, backend phục vụ)
 migrations/                       Alembic
-tests/                            211 test
+tests/                            220 test
 run.py, start.bat, start.sh       chạy bằng một lệnh
 backend/ev_studio/runtime_config.py  cấu hình API lưu mã hoá trong DB
 backend/ev_studio/agents/            Ban Tài chính (budget, pricing) + bộ não phòng ban (brain, memory, teachers, learning, writer) + Ban Tăng trưởng (growth)

@@ -611,6 +611,53 @@ def voice_test_audio(t: str = Query(...)):
     return FileResponse(p, media_type="audio/wav", headers={"Cache-Control": "no-store"})
 
 
+class ThumbPreviewIn(BaseModel):
+    title: str = Field("Sạc miễn phí đến 2027: người mua xe điện được lợi thật hay có bẫy?", max_length=200)
+    prompt: str | None = Field(None, max_length=4000)  # prompt đang gõ (chưa lưu); None = prompt đã lưu
+
+
+@app.post("/api/thumbnail/preview")
+def thumbnail_preview(body: ThumbPreviewIn = Body(default=ThumbPreviewIn()), db: Session = Depends(get_db),
+                      actor: Actor = Depends(require_owner)):
+    """Tạo thử thumbnail A/B theo prompt mẫu (tab Thiết lập → Thumbnail). Ảnh AI tốn 1 lượt Cloudflare (miễn phí) hoặc ~0,003 USD fal."""
+    import time as _t
+
+    from ..config import reset_settings_cache
+    from ..providers import get_writer
+    from ..services import thumbnail as th
+
+    reset_settings_cache()
+    s = get_settings()
+    brain = None
+    if not s.is_demo:
+        try:
+            brain = getattr(get_writer(s), "brain", None)
+        except Exception:  # noqa: BLE001 — chưa có Claude: vẫn tạo thử được bằng prompt mẫu
+            brain = None
+    brief = th.make_brief(title=body.title, topic=body.title, scene_en="electric car at a busy charging station at night",
+                          pillar="P1", brain=brain, template=body.prompt)
+    out = s.artifacts_dir / "_thumb_test"
+    bg, note = th.ai_background(brief, s.artifacts_dir / "_ai_cache", db, None, seed=int(_t.time()) % 100000)
+    brand = s.channel_brand or "Vựa Tin 365"
+    for v in ("A", "B"):
+        th.make_thumbnail(out / f"preview_{v}.jpg", body.title, bg, v, False, False, headline=brief["headline"],
+                          highlight=brief["highlight"], brand=brand, ai_label=bool(bg))
+    tok = sign_link("media", "thumb-test", 3600)
+    stamp = int(_t.time())
+    return {"brief": brief, "ai_background": bool(bg), "note": None if bg else note,
+            "images": [f"/api/thumbnail/preview-image?v={v}&t={tok}&s={stamp}" for v in ("A", "B")]}
+
+
+@app.get("/api/thumbnail/preview-image")
+def thumbnail_preview_image(v: Literal["A", "B"] = Query("A"), t: str = Query(...)):
+    if not verify_link("media", "thumb-test", t):
+        raise HTTPException(403, "Link hết hạn hoặc không hợp lệ")
+    p = get_settings().artifacts_dir / "_thumb_test" / f"preview_{v}.jpg"
+    if not p.exists():
+        raise HTTPException(404, "Chưa có ảnh tạo thử")
+    return FileResponse(p, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
 @app.post("/api/stories/{sid}/assets/search")
 def assets_search(sid: str, db: Session = Depends(get_db), actor: Actor = Depends(current_actor)):
     from ..providers import Providers

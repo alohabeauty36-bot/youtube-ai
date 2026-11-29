@@ -158,6 +158,9 @@ class Settings(BaseSettings):
     stock_max_queries: int = 30  # tối đa số từ khoá tìm tư liệu cho một video (Pexels: 200 lượt/giờ)
     music_volume_db: float = -20.0  # nhạc nền (thư viện chủ kênh media_library/music), tự giảm thêm khi có giọng đọc
     channel_brand: str = ""  # chữ logo góc màn hình; trống = tên kênh YouTube
+    # Thumbnail: prompt mẫu của chủ kênh (trống = prompt mặc định trong services/thumbnail.py) + ảnh nền AI
+    thumbnail_prompt: str = ""
+    thumbnail_ai: bool = True
 
     # --- ảnh minh họa AI (FLUX.1 schnell): lấp cảnh kho tư liệu không có hình phù hợp ---
     ai_image_provider: Literal["auto", "cloudflare", "fal", "off"] = "auto"  # auto: Cloudflare (miễn phí) trước, rồi fal.ai
@@ -177,6 +180,7 @@ class Settings(BaseSettings):
     render_fps: int = 30
     font_path: Path = FONT_DIR / "DejaVuSans.ttf"  # đóng gói kèm → chạy được trên Windows/macOS/Linux
     font_bold_path: Path = FONT_DIR / "DejaVuSans-Bold.ttf"
+    font_thumb_path: Path = FONT_DIR / "InterDisplay-Black.otf"  # chữ thumbnail (SIL OFL, đủ dấu tiếng Việt)
 
     # --- jobs ---
     job_executor: Literal["inline", "celery"] = "inline"
