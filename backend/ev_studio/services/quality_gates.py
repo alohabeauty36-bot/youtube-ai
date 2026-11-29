@@ -14,7 +14,10 @@ NON_SKIPPABLE_SCRIPT = ("spoken_script không rỗng",)
 
 
 def skip_on(settings=None) -> bool:
-    return bool((settings or get_settings()).skip_quality_gates)
+    s = settings or get_settings()
+    if getattr(s, "review_rules", "tuy_chinh") == "kenh_ca_nhan":  # luật kênh cá nhân: mọi kiểm tra chỉ còn cảnh báo
+        return True
+    return bool(s.skip_quality_gates)
 
 
 def hard_failures(checks: list[dict], kind: str) -> list[dict]:

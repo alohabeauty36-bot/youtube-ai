@@ -20,6 +20,8 @@ os.environ.update({
     "EVCS_ALLOW_SHORT_DURATION": "1",  # chỉ trong test: bỏ sàn 10 phút để chạy nhanh
     "JOB_BACKOFF_BASE_SECONDS": "0",
     "SECRET_KEY": "test-secret-key-0123456789", "TELEGRAM_ALLOWED_CHAT_IDS": "",
+    # test cũ kiểm từng luật (strict/analysis/QA) → mặc định "tuy_chinh"; luật kênh cá nhân có test riêng (test_content_rules.py)
+    "REVIEW_RULES": "tuy_chinh",
 })
 for k in ("ADMIN_TOKEN", "EDITOR_TOKEN", "ANTHROPIC_API_KEY", "TELEGRAM_BOT_TOKEN", "PEXELS_API_KEY", "GOOGLE_CLIENT_SECRETS_FILE"):
     os.environ.pop(k, None)

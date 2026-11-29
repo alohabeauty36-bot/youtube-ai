@@ -134,10 +134,16 @@ def apply_title_pick(out: dict, keywords: list[str] | None = None, settings=None
         return out
     scores = score_titles(opts, keywords)
     res = {**out, "title_scores": scores}
+    banned = set(out.get("title_violations") or [])  # tiêu đề vi phạm luật kênh: không được chọn
+    for i in banned:
+        if i < len(scores):
+            scores[i] = {"score": 0, "reasons": ["vi phạm luật kênh — không dùng"]}
+            res["title_scores"] = scores
     if title_style(settings) == "giat_tit":
         cur = int(out.get("selected_title_index") or 0)
         cur = cur if 0 <= cur < len(opts) else 0
-        best = max(range(len(opts)), key=lambda i: (scores[i]["score"], i == cur))
+        allowed = [i for i in range(len(opts)) if i not in banned] or list(range(len(opts)))
+        best = max(allowed, key=lambda i: (scores[i]["score"], i == cur))
         if scores[best]["score"] > scores[cur]["score"]:
             res["selected_title_index"] = best
             res["title_pick_note"] = (f"Tự chọn tiêu đề {best + 1} ({scores[best]['score']} điểm) thay tiêu đề "

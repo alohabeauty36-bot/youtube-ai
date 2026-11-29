@@ -33,7 +33,10 @@ ATTRIBUTION_WORDS = ("theo ", "cho biet", "dua tin", "thong tin tu", "dan nguon"
 
 
 def fact_mode(settings=None) -> str:
-    return (settings or get_settings()).fact_mode
+    s = settings or get_settings()
+    if getattr(s, "review_rules", "tuy_chinh") == "kenh_ca_nhan":  # kênh luận điểm cá nhân: không kiểm chứng tin
+        return "off"
+    return s.fact_mode
 
 
 def analysis_mode(settings=None) -> bool:
@@ -98,6 +101,10 @@ KHÔNG XÁC MINH (chủ kênh tắt mọi luật xác minh — ưu tiên hơn m�
 
 def prompt_note(kind: str, settings=None) -> str:
     """Đoạn thêm vào prompt Nghiên cứu/Biên kịch theo chế độ xử lý tin ("" khi chế độ chặt)."""
+    from . import content_rules
+
+    if content_rules.on(settings):  # kênh luận điểm cá nhân: chỉ 4 quy tắc của kênh
+        return content_rules.RESEARCH_NOTE if kind == "research" else content_rules.SCRIPT_NOTE
     m = fact_mode(settings)
     if m == "off":
         return OFF_RESEARCH_NOTE if kind == "research" else OFF_SCRIPT_NOTE

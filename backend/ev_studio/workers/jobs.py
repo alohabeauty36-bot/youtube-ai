@@ -1,6 +1,7 @@
 """12 worker jobs + pipeline đầu-cuối. Mỗi job: idempotent, có checkpoint, cập nhật state machine."""
 from __future__ import annotations
 
+import json
 import logging
 import re
 from datetime import timedelta
@@ -269,6 +270,12 @@ def _override_script(sv: ScriptVersion, by: str = "cài đặt: Bỏ qua mọi k
     return True
 
 
+def content_rules_on() -> bool:
+    from ..services import content_rules
+
+    return content_rules.on()
+
+
 def title_keywords(story: Story) -> list[str]:
     news = story.news_item
     return [k for k in [*(news.model_names or []), *(news.entities or [])][:8] if k] if news else []
@@ -292,6 +299,14 @@ def save_script_version(session: Session, story: Story, out: dict, *, created_by
                 out["closing_teaser"] = cleaned.split("\n")[-1].strip()
     rp = latest_pack(session, story)
     news = story.news_item
+    from ..services import content_rules
+
+    rules_report = None
+    if out.get("spoken_script") and content_rules.on():  # 4 quy tắc kênh: tự bỏ câu vi phạm, không chặn
+        corpus = [news.title, news.raw_excerpt, story.topic, json.dumps(rp.content, ensure_ascii=False)]
+        corpus += [x.get("text") or "" for x in (news.supporting_sources or [])]
+        corpus += [f"{c.text} {c.value or ''} {c.unit or ''}" for c in story_claims(session, story)]
+        out, rules_report = content_rules.enforce(out, corpus)
     if out.get("spoken_script"):  # chấm sức hút 3 tiêu đề; chế độ giật tít tự chọn tiêu đề mạnh nhất
         from ..services.hooks import apply_title_pick
 
@@ -303,6 +318,9 @@ def save_script_version(session: Session, story: Story, out: dict, *, created_by
         select(ScriptVersion.spoken_script).where(ScriptVersion.story_id != story.id).order_by(ScriptVersion.created_at.desc()).limit(10))]
     qa = run_script_qa(out, pack_claims=pack_claims, source_texts=source_texts, recent_scripts=recent_scripts,
                        supported_phrases_text=supported, is_demo=is_demo, publishers=_publishers(news))
+    if rules_report is not None:
+        for c in content_rules.checks(rules_report):
+            qa.add(c["name"], c["ok"], c["detail"], blocking=False)
     version = (session.scalar(select(func.max(ScriptVersion.version)).where(ScriptVersion.story_id == story.id)) or 0) + 1
     from ..services import quality_gates as qg
 
@@ -850,7 +868,8 @@ def seo_job(session: Session, story: Story, p: Providers) -> dict:
                                  chapters=chapters, sources=sources, asset_credits=credits,
                                  has_estimates="phép tính ví dụ" in sv.spoken_script or "ví dụ" in sv.spoken_script,
                                  pillar=story.pillar, is_demo=story.is_demo,
-                                 analysis=fc.analysis_mode() or any(c.status == "reported" for c in story_claims(session, story)))
+                                 analysis=fc.analysis_mode() or any(c.status == "reported" for c in story_claims(session, story)),
+                                 personal=content_rules_on())
     tags = seo.build_tags(story.pillar, news.model_names or [], news.entities or [], idem_tag)
     v = SEOVariant(story_id=story.id, render_id=r.id, title_options=content["title_options"],
                    selected_index=content["selected_title_index"], description=desc, tags=tags,

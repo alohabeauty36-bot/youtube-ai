@@ -213,7 +213,9 @@ def _publish_gates(db, st: Story) -> list[str]:
     sent = db.scalar(select(TelegramMessage.id).where(TelegramMessage.story_id == st.id, TelegramMessage.status == "sent").limit(1))
     if sent is None:
         reasons.append("Chưa báo chủ kênh qua Telegram (nút Dừng) — chưa công khai")
-    bad = [c.claim_key for c in story_claims(db, st) if c.is_key and c.status in ("contested", "unverified")]
+    from ..services import content_rules
+
+    bad = [] if content_rules.on() else [c.claim_key for c in story_claims(db, st) if c.is_key and c.status in ("contested", "unverified")]
     if bad:
         reasons.append(f"Claim trọng yếu chưa ổn sau khi kiểm chứng lại: {', '.join(bad[:5])}")
     return reasons
@@ -244,8 +246,11 @@ def publish_due(db, providers=None) -> list[dict]:
                 log.warning("Chưa tự công khai được %s: %s", st.id, msg, extra={"evcs_source": "youtube", "evcs_story_id": st.id})
             continue
         fc_reasons: list[str] = []
+        from ..services import content_rules
+
         try:
-            fact_check_job(db, st, p)  # kiểm chứng lại + hạn hiệu lực ngay trước khi công khai
+            if not content_rules.on():  # kênh luận điểm cá nhân: không kiểm chứng lại trước khi công khai
+                fact_check_job(db, st, p)  # kiểm chứng lại + hạn hiệu lực ngay trước khi công khai
         except GateBlocked as e:
             fc_reasons = [f"Kiểm chứng lại: {r}" for r in e.reasons]
         except Exception as e:  # noqa: BLE001

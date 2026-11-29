@@ -57,7 +57,7 @@ def test_parse_plain_essay_and_errors():
 def web_story(seeded, monkeypatch):
     monkeypatch.setattr(wc, "on", lambda story=None, settings=None: True)
     with SessionLocal() as s:
-        n = s.scalar(select(NewsItem).where(NewsItem.is_demo.is_(True)).order_by(NewsItem.score.desc()))
+        n = clone_news(s, "claude-web")
         st = Story(news_item_id=n.id, pillar=n.pillar or "P1", topic=n.title.replace("[DEMO] ", ""), mode="AUTOPILOT_PRIVATE",
                    autopilot_authorized=True, is_demo=True)
         s.add(st)
@@ -135,3 +135,19 @@ def test_web_answer_api_and_unknown_chat_ignored(web_story, tmp_path, monkeypatc
     assert ok.status_code == 200 and ok.json()["ok"]
     assert c.post(f"/api/claude-web/{rid}/answer", json={"text": SCRIPT}).status_code == 400  # đã nhận rồi
     assert started == [web_story]  # làm video tiếp ngay sau khi nhận bài
+
+
+def clone_news(s, suffix: str):
+    """Bản sao tin DEMO (không dùng tin gốc — các test Autopilot khác còn cần tin chưa có video)."""
+    from ev_studio.models import Claim, NewsItem as _N
+
+    src = s.scalar(select(_N).where(_N.is_demo.is_(True), _N.status == "shortlist").order_by(_N.score.desc()))
+    n = _N(**{c.name: getattr(src, c.name) for c in _N.__table__.columns if c.name != "id"})
+    n.canonical_url, n.article_hash, n.status = src.canonical_url + "?" + suffix, suffix + "-" + src.article_hash, "dismissed"
+    s.add(n)
+    s.flush()
+    for c in src.claims:
+        s.add(Claim(**{k.name: getattr(c, k.name) for k in Claim.__table__.columns if k.name not in ("id", "news_item_id")},
+                    news_item_id=n.id))
+    s.flush()
+    return n

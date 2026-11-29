@@ -61,7 +61,7 @@ Giữ nguyên: cấu hình và key đã nhập, **sổ cái ngân sách** (tiề
 
 **Truy cập:** khi mở trên chính máy chạy ứng dụng (127.0.0.1), bạn không cần mật khẩu. Khi truy cập từ máy khác, ứng dụng yêu cầu mật khẩu chủ kênh hoặc biên tập viên. Nếu ứng dụng nằm sau reverse proxy, các request có header proxy **không** được tin là truy cập cục bộ.
 
-**Dành cho lập trình viên:** `make test` chạy 253 test. `make demo` chạy toàn tuyến DEMO 10 phút. Docker: `docker compose up -d --build` (Postgres + Redis + worker VieNeu), rồi mở http://localhost:8010.
+**Dành cho lập trình viên:** `make test` chạy 259 test. `make demo` chạy toàn tuyến DEMO 10 phút. Docker: `docker compose up -d --build` (Postgres + Redis + worker VieNeu), rồi mở http://localhost:8010.
 
 ### Windows 11
 Nên dùng WSL2 (Ubuntu) với Docker Desktop. Cách native cũng chạy được với Python 3.12, FFmpeg (gyan.dev, có libass) và `pip install vieneu` (CPU/ONNX). GPU CUDA trên Windows cần cài `torch==2.8.0` cu128 trước, theo README của VieNeu.
@@ -95,6 +95,13 @@ Nguồn số liệu CTR (chỉ đọc, dùng quyền Analytics sẵn có): thử
 Thiết lập → tab **Biên tập & thời lượng** → **Bỏ qua mọi kiểm tra (Script QA + Media QA)**. Khi bật, lỗi kiểm tra kịch bản (tiêu đề, độ dài, chép nguồn, trùng video cũ, câu hỏi chưa giải quyết…) và kiểm tra video (fps, thumbnail, đen hình, âm lượng…) chỉ ghi lại làm **cảnh báo**, video chạy tiếp. Chỉ dẫn dựng, markdown, đường link trong lời đọc được **tự xoá** thay vì chặn. Vẫn **không bỏ được**: video dưới 10 phút, hình chưa có giấy phép, file đổi sau khi kiểm tra, kịch bản rỗng.
 
 Mỗi kịch bản trượt kiểm tra còn có nút **"Bỏ qua kiểm tra & duyệt"** (trang Biên tập và trang Video đang làm), dùng được cả khi công tắc tắt; mọi lần bỏ qua được ghi nhật ký. Video ở chế độ MANUAL có kịch bản chờ duyệt hiện nút **"Duyệt & dựng"** ngay ở trang Video đang làm.
+
+### Luật duyệt bài: kênh luận điểm cá nhân (mặc định từ 30/11/2026)
+Thiết lập → Biên tập & thời lượng → **Luật duyệt bài / video** = `kenh_ca_nhan` (mặc định) hoặc `tuy_chinh`.
+- `kenh_ca_nhan`: **bỏ mọi luật kiểm chứng tin** (không cần nguồn thứ hai, không chặn vì claim chưa xác minh, không kiểm chứng lại trước khi tự công khai) và mọi kiểm tra Script QA / Media QA chỉ còn là cảnh báo. Chỉ giữ **4 quy tắc của kênh**: không nói quá sự thật, không bịa số liệu, không nói về chính trị, không bôi nhọ tổ chức nào.
+- 4 quy tắc được dặn người viết (Claude API và prompt Claude web). Sau khi viết, app (`services/content_rules.py`) tự sửa, không chặn video: làm mềm cụm khẳng định tuyệt đối ("chắc chắn 100%" → "rất có thể"); bỏ câu có con số không có trong tin gốc / nguồn / gói nghiên cứu (trừ câu ví dụ – giả sử, năm, số đếm ≤ 12; nếu phải bỏ quá 1/4 số câu thì chỉ cảnh báo); bỏ câu nói chính trị (đảng phái, bầu cử, lãnh đạo chính trị, biểu tình, chủ quyền… — tin chính sách xe điện như nghị định, thuế phí vẫn được nói); bỏ câu dùng từ xúc phạm/buộc tội tổ chức ("lừa đảo", "gian lận", "tham nhũng"… mà nguồn không nêu) và câu phán "phá sản / sụp đổ / khai tử" không có trong nguồn. Tiêu đề vi phạm không được chọn. Các câu đã bỏ hiện ở Script QA (⚠️ "Luật kênh: …").
+- Vẫn giữ (lỗi kỹ thuật / bản quyền, không phải luật nội dung): video dưới 10 phút, hình chưa có giấy phép, file đổi sau QA, kịch bản rỗng, giọng đọc im lặng.
+- Mô tả video ghi "Video thể hiện góc nhìn, quan điểm cá nhân của kênh…".
 
 ### Xử lý tin chưa xác minh: off (mặc định) · analysis · strict
 
@@ -241,7 +248,7 @@ prompts/pillars/P1|P2|P3.md       hồ sơ trụ cột
 prompts/reference/…               Mục IV nguyên văn (tham khảo văn phong)
 frontend/                         Next.js 15 + TypeScript (xuất tĩnh → backend/ev_studio/web_dist, backend phục vụ)
 migrations/                       Alembic
-tests/                            253 test
+tests/                            259 test
 run.py, start.bat, start.sh       chạy bằng một lệnh
 backend/ev_studio/runtime_config.py  cấu hình API lưu mã hoá trong DB
 backend/ev_studio/agents/            Ban Tài chính (budget, pricing) + bộ não phòng ban (brain, memory, teachers, learning, writer) + Ban Tăng trưởng (growth)

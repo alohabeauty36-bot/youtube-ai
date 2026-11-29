@@ -169,6 +169,11 @@ FIELDS: list[ConfigField] = [
                 "giat_tit (mặc định): tiêu đề giật tít, gây tò mò mạnh (câu hỏi mở, nghịch lý, con số, từ khoá đứng đầu), 15 giây "
                 "đầu ném thẳng vào điều gây sốc nhất, mở vòng lặp tò mò; app chấm điểm 3 tiêu đề và tự chọn tiêu đề mạnh nhất. "
                 "Tiêu đề vẫn phải đúng nội dung video (YouTube phạt tiêu đề sai sự thật). can_bang: gợi tò mò vừa phải."),
+    ConfigField("review_rules", "Luật duyệt bài / video", "editorial", "select", ("kenh_ca_nhan", "tuy_chinh"),
+                "kenh_ca_nhan (mặc định): kênh luận điểm cá nhân — BỎ mọi luật kiểm chứng tin và mọi kiểm tra chặn video; chỉ giữ 4 "
+                "quy tắc: không nói quá sự thật, không bịa số liệu, không nói chính trị, không bôi nhọ tổ chức. Quy tắc được dặn người "
+                "viết (Claude API / Claude web) và app tự bỏ câu vi phạm sau khi viết (không chặn video). Vẫn giữ các lỗi kỹ thuật: "
+                "video dưới 10 phút, hình chưa có giấy phép, kịch bản rỗng. tuy_chinh: dùng 2 mục bên dưới như cũ."),
     ConfigField("fact_mode", "Cách xử lý tin chưa xác minh", "editorial", "select", ("off", "analysis", "strict"),
                 help="off (mặc định): bỏ qua mọi luật xác minh — không bước nào dừng video vì tin chưa xác minh; kịch bản vẫn được "
                      "dặn ghi nguồn và không thêm thông tin ngoài bài báo (chỉ cảnh báo, không chặn). analysis: video là bài PHÂN TÍCH tin báo chí đã đăng — tin mới có một báo đưa vẫn làm được, "

@@ -120,6 +120,9 @@ class Settings(BaseSettings):
     # --- media ---
     # analysis: bài phân tích tin đã đăng (tin mới có 1 báo đưa vẫn làm được, phải ghi "theo <báo>"); strict: chỉ claim đã xác minh
     # off (mặc định): không luật xác minh nào chặn video
+    # Luật duyệt bài: kenh_ca_nhan = bỏ mọi luật kiểm chứng, chỉ giữ 4 quy tắc của kênh (services/content_rules.py; ép
+    # fact_mode=off + skip_quality_gates); tuy_chinh = dùng fact_mode / skip_quality_gates như cài bên dưới
+    review_rules: Literal["kenh_ca_nhan", "tuy_chinh"] = "kenh_ca_nhan"
     fact_mode: Literal["off", "analysis", "strict"] = "off"
     # Bỏ qua mọi kiểm tra chất lượng (Script QA, Media QA): lỗi chỉ ghi lại làm cảnh báo, video chạy tiếp.
     # Không bỏ được: video dưới 10 phút, hình chưa có giấy phép, file đổi sau QA, kịch bản rỗng (xem quality_gates.py).
