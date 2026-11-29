@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { api, fmtDate, getToken, setToken } from "@/lib/api";
+import { api, fmtDate, getToken, mediaUrl, setToken } from "@/lib/api";
 import { Badge, Card, ErrorBox, useLoad } from "@/components/ui";
 import { ConfigPanel } from "@/components/config";
 
@@ -75,14 +75,45 @@ export default function Settings() {
         const tier = Number(prompt("Cấp tin cậy (1 chính thức, 2 báo uy tín, 3 cộng đồng):", "2")); if (name && feed) act(() => api("/api/sources", { method: "POST", json: { name, feed_url: feed, domain, trust_tier: tier } }), src.reload); }}>Thêm nguồn RSS</button>
     </Card>);
 
+  const thumb = <ThumbPreview />;
+
   return (
     <>
       <h2>Thiết lập & tài khoản</h2>
       {oauthMsg && <div className={oauthMsg.ok ? "hint" : "error"}><b>{oauthMsg.ok ? "Kết nối YouTube thành công." : "Kết nối YouTube chưa thành công."}</b> {oauthMsg.text}</div>}
       <ErrorBox error={err || integ.error} />
       <ConfigPanel onChanged={changed} status={integ.data} initialTab={oauthMsg ? "youtube" : undefined}
-        extras={{ mode: integrations, security: login, youtube: channel, auto: automation, tts: voice }}
+        extras={{ mode: integrations, security: login, youtube: channel, auto: automation, tts: voice, thumbnail: thumb }}
         extraTabs={[{ key: "sources", label: "Nguồn tin", section: "Sản xuất video", title: "Nguồn tin", node: sources }]} />
     </>
+  );
+}
+
+function ThumbPreview() {
+  const [title, setTitle] = useState("Sạc miễn phí đến 2027: người mua xe điện được lợi thật hay có bẫy?");
+  const [busy, setBusy] = useState(false); const [err, setErr] = useState<any>(null); const [r, setR] = useState<any>(null);
+  const run = async () => {
+    setBusy(true); setErr(null);
+    try { setR(await api("/api/thumbnail/preview", { method: "POST", json: { title } })); } catch (e) { setErr(e); } finally { setBusy(false); }
+  };
+  return (
+    <Card title="Tạo thử thumbnail">
+      <p className="small muted">Dùng prompt mẫu <b>đã lưu</b> ở trên (sửa prompt → bấm Lưu → Tạo thử). Ảnh nền AI tốn 1 lượt Cloudflare (miễn phí)
+        hoặc ~0,003 USD nếu dùng fal.ai; chưa có Claude thì chữ lấy từ tiêu đề.</p>
+      <div className="row"><input value={title} onChange={e => setTitle(e.target.value)} placeholder="Tiêu đề video mẫu" style={{ flex: 1 }} />
+        <button className="primary" disabled={busy || !title.trim()} onClick={run}>{busy ? "Đang tạo… (~10–30 giây)" : "Tạo thử thumbnail"}</button></div>
+      <ErrorBox error={err} />
+      {r && <>
+        {!r.ai_background && <div className="hint small" style={{ marginTop: 8 }}>Chưa vẽ được ảnh nền AI ({r.note}) — đang dùng nền dự phòng.
+          Nhập Cloudflare ở tab Ảnh AI để có ảnh nền đẹp.</div>}
+        <div className="grid g2" style={{ marginTop: 10 }}>
+          {r.images.map((u: string, i: number) => <div key={u}><div className="small muted">Phương án {i ? "B" : "A"}</div>
+            <img src={mediaUrl(u)} alt={`Thumbnail ${i ? "B" : "A"}`} style={{ width: "100%", borderRadius: 8, border: "1px solid var(--line)" }} /></div>)}
+        </div>
+        <details style={{ marginTop: 8 }}><summary>Prompt ảnh Phòng Đạo diễn đã viết ({r.brief.source === "dao_dien" ? "Claude" : "từ prompt mẫu"})</summary>
+          <pre className="small">{r.brief.image_prompt_en}</pre>
+          <div className="small">Chữ trên ảnh: <b>{r.brief.headline}</b> · tô màu: <b>{r.brief.highlight}</b></div></details>
+      </>}
+    </Card>
   );
 }

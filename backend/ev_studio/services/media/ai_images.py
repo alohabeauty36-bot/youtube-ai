@@ -211,8 +211,9 @@ class AIImageMaker:
 
         set_setting(self.db, daily_key(p), self._count(p) + 1)
 
-    def make(self, query: str, image_prompt: str | None, seed: int) -> Generated | None:
-        prompt = build_prompt(query, image_prompt)
+    def make(self, query: str, image_prompt: str | None, seed: int, prompt: str | None = None) -> Generated | None:
+        """`prompt`: prompt đã hoàn chỉnh (vd. thumbnail) — bỏ qua khung STYLE ảnh minh họa cảnh."""
+        prompt = prompt or build_prompt(query, image_prompt)
         for p in self.order:
             model = self.s.cloudflare_image_model if p == "cloudflare" else self.s.fal_model
             key = hashlib.sha1(f"{p}|{model}|{prompt}|{seed}".encode()).hexdigest()[:20]

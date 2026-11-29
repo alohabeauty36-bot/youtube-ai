@@ -42,6 +42,7 @@ GROUPS = {
     "telegram": "Telegram",
     "media": "Kho tư liệu (Pixabay · Pexels · Wikimedia)",
     "ai_images": "Ảnh AI minh họa (Cloudflare / fal.ai)",
+    "thumbnail": "Thumbnail (ảnh bìa video)",
     "editorial": "Biên tập & thời lượng",
     "render": "Dựng video & job",
     "security": "Bảo mật dashboard",
@@ -172,6 +173,14 @@ FIELDS: list[ConfigField] = [
     ConfigField("music_volume_db", "Âm lượng nhạc nền (dB, ví dụ -20)", "render", "float",
                 help="Nhạc lấy từ media_library/music (mỗi file kèm .license.json, ví dụ nhạc tải từ YouTube Audio Library). "
                      "Tự giảm thêm khi có giọng đọc."),
+    ConfigField("thumbnail_prompt", "Prompt mẫu tạo ảnh thumbnail", "thumbnail", "textarea",
+                help="Dán prompt mẫu của bạn (tiếng Việt hoặc tiếng Anh). Có thể chèn {title} (tiêu đề video), {topic} (chủ đề), "
+                     "{hook} (câu mở đầu), {scene_en} (cảnh chính, tiếng Anh), {pillar} (P1/P2/P3). Phòng Đạo diễn đọc prompt này "
+                     "và nội dung từng video rồi viết prompt ảnh riêng + chữ lớn trên thumbnail. Để trống = prompt mặc định.",
+                placeholder="Ví dụ: Ảnh điện ảnh tương phản mạnh, chiếc xe điện lao trên đường đêm mưa, đèn neon xanh, "
+                            "chủ thể bên phải, nửa trái tối để đặt chữ, cảm giác kịch tính…"),
+    ConfigField("thumbnail_ai", "Vẽ ảnh nền thumbnail bằng AI (Cloudflare/fal.ai)", "thumbnail", "bool",
+                help="Tắt = dùng ảnh/khung hình từ video làm nền. Bật mà chưa có key Cloudflare/fal.ai cũng tự dùng ảnh từ video."),
     ConfigField("ai_image_provider", "Nguồn ảnh AI", "ai_images", "select", ("auto", "cloudflare", "fal", "off"),
                 "auto: Cloudflare Workers AI (miễn phí ~150 ảnh/ngày) trước, hết hạn mức hoặc thiếu key thì dùng fal.ai "
                 "(~0,003 USD/ảnh, tính vào trần ngân sách AI). Ảnh AI chỉ lấp cảnh không có video/ảnh thật phù hợp."),

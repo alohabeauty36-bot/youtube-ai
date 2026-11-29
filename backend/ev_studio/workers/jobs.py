@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from datetime import timedelta
 from pathlib import Path
 
@@ -703,8 +704,33 @@ def seo_job(session: Session, story: Story, p: Providers) -> dict:
             photo = renderer.still_from_video(Path(vid.local_path), 1.5, d / "thumbnail_source.jpg")
             pick = vid
     illus = bool(pick and pick.is_illustration)
-    t1 = thumbnail.make_thumbnail(d / "thumbnail_A.jpg", title, photo, "A", story.is_demo, illus)
-    t2 = thumbnail.make_thumbnail(d / "thumbnail_B.jpg", title, photo, "B", story.is_demo, illus)
+    # Thumbnail theo PROMPT MẪU của chủ kênh: Phòng Đạo diễn viết prompt ảnh + chữ lớn, AI vẽ nền (A), ảnh từ video làm nền (B)
+    import json as _json
+
+    s = get_settings()
+    plan_file = _plan_path(story, sv)
+    plan = _json.loads(plan_file.read_text(encoding="utf-8")).get("plan", []) if plan_file.exists() else []
+    scene_en = next((x.get("image_prompt_en") or x.get("query_en") for x in plan if x.get("image_prompt_en") or x.get("query_en")), "")
+    hook = re.split(r"(?<=[.!?])\s", (sv.spoken_script or "").strip(), maxsplit=1)[0][:300]
+    brain = None
+    if not story.is_demo:
+        try:
+            brain = getattr(p.get_writer(), "brain", None)
+        except BlockedByCredentials:
+            brain = None
+    brief = thumbnail.make_brief(title=title, topic=story.topic, hook=hook, scene_en=scene_en, pillar=story.pillar,
+                                 brain=brain, story_id=story.id)
+    ai_bg, ai_note = thumbnail.ai_background(brief, s.artifacts_dir / "_ai_cache", session, story.id)
+    ch = session.get(Channel, story.channel_id) if story.channel_id else None
+    brand = s.channel_brand or (ch.title.replace("[DEMO] ", "") if ch and ch.title else "")
+    common = dict(headline=brief["headline"], highlight=brief["highlight"], brand=brand)
+    bg_a, bg_b = (ai_bg or photo), (photo or ai_bg)
+    t1 = thumbnail.make_thumbnail(d / "thumbnail_A.jpg", title, bg_a, "A", story.is_demo, illus and not ai_bg,
+                                  ai_label=bool(ai_bg), **common)
+    t2 = thumbnail.make_thumbnail(d / "thumbnail_B.jpg", title, bg_b, "B", story.is_demo, illus and bg_b == photo,
+                                  ai_label=bool(ai_bg) and bg_b == ai_bg, **common)
+    (d / "thumbnail_brief.json").write_text(_json.dumps({**brief, "ai_background": str(ai_bg) if ai_bg else None,
+                                                          "ai_note": ai_note}, ensure_ascii=False, indent=1), encoding="utf-8")
     r.thumbnail_paths = [str(t1), str(t2)]
     # chương theo đoạn văn
     paras = {}

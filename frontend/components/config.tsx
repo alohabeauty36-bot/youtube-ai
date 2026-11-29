@@ -21,6 +21,7 @@ const TAB_META: Record<string, { label: string; section: string }> = {
   ai_images: { label: "Ảnh AI (Cloudflare · fal.ai)", section: "Kết nối dịch vụ" },
   editorial: { label: "Biên tập & thời lượng", section: "Sản xuất video" },
   render: { label: "Dựng video & job", section: "Sản xuất video" },
+  thumbnail: { label: "Thumbnail", section: "Sản xuất video" },
   essay: { label: "Phòng Bài luận", section: "Sản xuất video" },
   sources: { label: "Nguồn tin", section: "Sản xuất video" },
   auto: { label: "Tự động hoàn toàn", section: "Vận hành" },
@@ -114,6 +115,8 @@ export function ConfigPanel({ onChanged, extras = {}, extraTabs = [], status, in
     const v = fieldValue(f);
     if (f.kind === "bool") return <input type="checkbox" style={{ width: "auto" }} checked={!!v} onChange={e => set(f.key, e.target.checked)} />;
     if (f.kind === "select") return <select value={v} onChange={e => set(f.key, e.target.value)}>{f.options.map(o => <option key={o} value={o}>{o || "(tự chọn)"}</option>)}</select>;
+    if (f.kind === "textarea") return <textarea style={{ minHeight: 170, fontSize: 13 }} value={v} placeholder={f.placeholder}
+      onChange={e => set(f.key, e.target.value)} />;
     if (f.kind === "textarea_secret") return <>
       <textarea style={{ minHeight: 90, fontFamily: "monospace", fontSize: 12 }} value={v} placeholder={f.is_set ? "Đã lưu — dán JSON mới để thay" : '{"web": {"client_id": "…", "client_secret": "…"}}'}
         onChange={e => set(f.key, e.target.value)} />
