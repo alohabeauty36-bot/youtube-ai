@@ -616,3 +616,66 @@ class ThumbnailChange(Base):
     uploaded: Mapped[bool] = mapped_column(Boolean, default=False)
     error: Mapped[str | None] = mapped_column(Text)
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+# ------------------------------------------------------------------ Kênh mẫu: đọc kênh nhiều view → chủ đề mới → video của mình
+
+class RefChannel(Base):
+    """Kênh YouTube chủ kênh muốn học (chỉ đọc dữ liệu công khai). Video làm ra là nội dung MỚI, nghiên cứu độc lập."""
+    __tablename__ = "ref_channels"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    url: Mapped[str] = mapped_column(String(500))
+    youtube_channel_id: Mapped[str | None] = mapped_column(String(64), index=True)
+    title: Mapped[str | None] = mapped_column(String(300))
+    note: Mapped[str] = mapped_column(Text, default="")  # chủ kênh muốn học gì từ kênh này
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    status: Mapped[str] = mapped_column(String(20), default="new")  # new|reading|analyzing|ready|error
+    error: Mapped[str | None] = mapped_column(Text)
+    subscribers: Mapped[int | None] = mapped_column(Integer)
+    video_count: Mapped[int] = mapped_column(Integer, default=0)  # số video đã đọc
+    total_videos: Mapped[int | None] = mapped_column(Integer)  # số video kênh có
+    last_read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    analyzed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    analysis: Mapped[Any] = mapped_column(JSON, default=dict)  # vì sao kênh nhiều view: chủ đề, kiểu tiêu đề, độ dài…
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class RefVideo(Base):
+    __tablename__ = "ref_videos"
+    __table_args__ = (UniqueConstraint("ref_channel_id", "youtube_video_id", name="uq_ref_video"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    ref_channel_id: Mapped[str] = mapped_column(String(36), index=True)
+    youtube_video_id: Mapped[str] = mapped_column(String(64))
+    title: Mapped[str] = mapped_column(Text)
+    description: Mapped[str] = mapped_column(Text, default="")
+    tags: Mapped[list] = mapped_column(JSON, default=list)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    duration_seconds: Mapped[int | None] = mapped_column(Integer)
+    views: Mapped[int] = mapped_column(Integer, default=0)
+    likes: Mapped[int | None] = mapped_column(Integer)
+    comments: Mapped[int | None] = mapped_column(Integer)
+    top_comments: Mapped[list] = mapped_column(JSON, default=list)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class RefTopic(Base):
+    """Chủ đề MỚI lấy cảm hứng từ kênh mẫu: góc nhìn khác, trả lời câu hỏi khán giả còn bỏ ngỏ."""
+    __tablename__ = "ref_topics"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    ref_channel_id: Mapped[str] = mapped_column(String(36), index=True)
+    title: Mapped[str] = mapped_column(String(300))
+    angle: Mapped[str] = mapped_column(Text, default="")
+    why: Mapped[str] = mapped_column(Text, default="")
+    audience_questions: Mapped[list] = mapped_column(JSON, default=list)
+    queries: Mapped[list] = mapped_column(JSON, default=list)
+    ref_video_ids: Mapped[list] = mapped_column(JSON, default=list)
+    ref_views: Mapped[int] = mapped_column(Integer, default=0)  # lượt xem video mẫu cao nhất của chủ đề → ưu tiên
+    pillar: Mapped[str] = mapped_column(String(4), default="P1")
+    status: Mapped[str] = mapped_column(String(20), default="new", index=True)  # new|ready|used|skipped|failed
+    news_item_id: Mapped[str | None] = mapped_column(String(36))
+    story_id: Mapped[str | None] = mapped_column(String(36))
+    sources: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str | None] = mapped_column(Text)
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False)

@@ -94,6 +94,19 @@ def growth_daily() -> dict:
     return out
 
 
+def ref_channels_daily() -> list:
+    """Kênh mẫu: đọc lại mỗi 7 ngày hoặc khi còn ít chủ đề chưa làm (để luôn có chủ đề cho các suất ngoài tin nóng)."""
+    from ..agents.ref_channels import refresh_due
+
+    with SessionLocal() as db:
+        try:
+            return refresh_due(db)
+        except Exception:
+            db.rollback()
+            log.exception("Kênh mẫu: đọc lại lỗi", extra={"evcs_source": "scheduler"})
+            return []
+
+
 def thumb_ctr_daily() -> dict:
     """Agent CTR: video có tỷ lệ nhấp thumbnail dưới ngưỡng (đủ lượt hiển thị) → thiết kế lại + đặt thumbnail mới."""
     from ..agents.thumb_ctr import ctr_watch
@@ -122,6 +135,7 @@ def start_scheduler() -> None:
 
     _scheduler.add_job(auto_ops_tick, "interval", minutes=10, id="autoops", max_instances=1, coalesce=True)
     _scheduler.add_job(growth_daily, "cron", hour=6, minute=23, id="growth", max_instances=1, coalesce=True)
+    _scheduler.add_job(ref_channels_daily, "cron", hour=5, minute=41, id="ref_channels", max_instances=1, coalesce=True)
     _scheduler.add_job(weekly_reflect, "cron", day_of_week="sun", hour=3, minute=17, id="reflect", max_instances=1, coalesce=True)
     _scheduler.start()
     log.info("Scheduler đã chạy (quét mỗi %.1fh nếu bật trong Settings)", s.scan_interval_hours)

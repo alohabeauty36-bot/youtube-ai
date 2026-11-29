@@ -41,7 +41,8 @@ export function GoalsCard({ compact = false }: { compact?: boolean }) {
               <div className="row small"><b>{x.label}</b><span className="right"><Badge kind={st[1]}>{st[0]}</Badge></span></div>
               <div className="kpi">{fmt(x.done, x.unit)} <span className="muted small">/ {fmt(x.target, x.unit)} {x.unit !== "USD" && x.unit}</span></div>
               <div className="bar"><div className={x.status === "behind" ? "warn" : x.status === "blocked" ? "bad" : ""} style={{ width: `${pct}%` }} /></div>
-              {x.key === "today" && <p className="small muted">Đang làm: {x.in_progress} · cần có {x.expected_now} lúc này</p>}
+              {x.key === "today" && <p className="small muted">Đang làm: {x.in_progress} · cần có {x.expected_now} lúc này
+                {x.mix && x.mix.ref_target > 0 && <> · tin nóng {x.mix.hot}/{x.mix.hot_target}, <Link href="/channels/">kênh mẫu</Link> {x.mix.ref}/{x.mix.ref_target}</>}</p>}
               {x.projected !== undefined && <p className="small muted">Dự báo: {fmt(x.projected, x.unit)}</p>}
               {x.note && <p className="small muted">{x.note}</p>}
             </div>);

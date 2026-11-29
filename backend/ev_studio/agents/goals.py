@@ -233,8 +233,13 @@ def status(db) -> dict:
             "Đặt KPI để Ban Tăng trưởng tính số lượt xem và số video cần mỗi ngày.", "/settings/#growth")
 
     # ---------------- mục tiêu rõ ràng
+    from .ref_channels import has_open_topics, today_mix
+
+    mix = today_mix(db)
+    hot_q = min(target, int(s.hot_news_per_day)) if has_open_topics(db) else target
     goals = [
         {"key": "today", "label": "Hôm nay", "unit": "video tải lên", "target": target, "done": done_today,
+         "mix": {**mix, "hot_target": hot_q, "ref_target": target - hot_q},
          "expected_now": expected_now, "in_progress": len([st for st in running if _aware(st.created_at) >= t0]),
          "status": "done" if done_today >= target else ("on_track" if done_today + len(running) >= expected_now else "behind"),
          "note": f"Nhịp: {expected_now}/{target} video trước {local.strftime('%H:%M')}, đủ {target} trước {PRODUCTION_END_HOUR}:00."},

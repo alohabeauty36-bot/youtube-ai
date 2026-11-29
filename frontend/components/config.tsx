@@ -23,6 +23,7 @@ const TAB_META: Record<string, { label: string; section: string }> = {
   render: { label: "Dựng video & job", section: "Sản xuất video" },
   thumbnail: { label: "Thumbnail", section: "Sản xuất video" },
   essay: { label: "Phòng Bài luận", section: "Sản xuất video" },
+  ref: { label: "Kênh mẫu", section: "Sản xuất video" },
   sources: { label: "Nguồn tin", section: "Sản xuất video" },
   auto: { label: "Tự động hoàn toàn", section: "Vận hành" },
   growth: { label: "Tăng trưởng & KPI", section: "Vận hành" },

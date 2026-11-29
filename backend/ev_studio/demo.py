@@ -282,6 +282,13 @@ def purge_demo_data(session: Session, actor: str, *, force: bool = False) -> dic
     from .models import ThumbnailChange, VideoReachDay
 
     rm(VideoReachDay, VideoReachDay.is_demo.is_(True))  # CTR giả lập + lịch sử đổi thumbnail của video DEMO
+    from .models import RefChannel, RefTopic, RefVideo
+
+    demo_refs = [i for (i,) in session.execute(select(RefChannel.id).where(RefChannel.is_demo.is_(True)))]
+    for ch in _chunks(demo_refs):
+        rm(RefVideo, RefVideo.ref_channel_id.in_(ch))
+    rm(RefTopic, RefTopic.is_demo.is_(True))
+    rm(RefChannel, RefChannel.is_demo.is_(True))
     rm(ThumbnailChange, ThumbnailChange.is_demo.is_(True))
     if had_demo_plan:
         from .models import AppSetting as _AS

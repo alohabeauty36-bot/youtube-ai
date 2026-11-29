@@ -1269,6 +1269,13 @@ def create_revision(session: Session, story: Story, note: str, actor: str) -> St
     return new
 
 
+def p_writer(providers: Providers | None):
+    try:
+        return (providers or Providers()).get_writer()
+    except BlockedByCredentials:
+        return None
+
+
 def autopilot_tick(session: Session, providers: Providers | None = None, wait: bool = True) -> dict:
     """Mở MỘT tin mới cho Autopilot. wait=False: chạy pipeline ở nền (dùng khi bù chỉ tiêu mỗi 10 phút)."""
     s = get_settings()
@@ -1304,7 +1311,22 @@ def autopilot_tick(session: Session, providers: Providers | None = None, wait: b
         cands = list(session.scalars(select(NewsItem).where(NewsItem.status == "shortlist", NewsItem.score >= s.score_shortlist)
                                      .order_by(NewsItem.score.desc())))
     w = pillar_weights(session)  # Ban Tăng trưởng: ưu tiên trụ cột đang mang lại doanh thu/lượt xem (không hạ ngưỡng điểm)
+    from ..agents import ref_channels as refc
+
+    cands = [n for n in cands if not refc.is_ref(n)]  # chủ đề kênh mẫu đi theo lịch riêng bên dưới
     cands.sort(key=lambda n: -autopilot_priority(n.score, n.pillar, w))
+    # Lịch: mỗi ngày `hot_news_per_day` video tin nóng, các suất còn lại làm theo Kênh mẫu (chủ đề mới, tự nghiên cứu)
+    origin = refc.next_origin(session)
+    if origin == "ref" or not [n for n in cands if n.id not in used]:
+        try:
+            writer = p_writer(providers)
+            ref = refc.ref_candidate(session, writer)
+        except Exception:  # noqa: BLE001 — kênh mẫu lỗi thì vẫn làm tin nóng
+            log.exception("Kênh mẫu: không chuẩn bị được chủ đề", extra={"evcs_source": "pipeline"})
+            session.rollback()
+            ref = None
+        if ref is not None:
+            cands = [ref, *cands] if origin == "ref" else [*cands, ref]
     for n in cands:
         if n.id in used:
             continue
@@ -1314,6 +1336,9 @@ def autopilot_tick(session: Session, providers: Providers | None = None, wait: b
         st = Story(news_item_id=n.id, pillar=n.pillar or "P1", topic=n.title.replace("[DEMO] ", ""), mode="AUTOPILOT_PRIVATE",
                    autopilot_authorized=True, channel_id=ch.id, is_demo=n.is_demo)
         session.add(st)
+        if refc.is_ref(n):
+            session.flush()
+            refc.attach_story(session, n, st)
         session.commit()
         audit(session, "autopilot", "story.created", "story", st.id, news=n.id, score=n.score)
         session.commit()
