@@ -181,6 +181,20 @@ FIELDS: list[ConfigField] = [
                             "chủ thể bên phải, nửa trái tối để đặt chữ, cảm giác kịch tính…"),
     ConfigField("thumbnail_ai", "Vẽ ảnh nền thumbnail bằng AI (Cloudflare/fal.ai)", "thumbnail", "bool",
                 help="Tắt = dùng ảnh/khung hình từ video làm nền. Bật mà chưa có key Cloudflare/fal.ai cũng tự dùng ảnh từ video."),
+    ConfigField("thumb_ctr_watch", "Agent theo dõi CTR tự đổi thumbnail", "thumbnail", "bool",
+                help="Mỗi sáng agent đọc lượt hiển thị và tỷ lệ nhấp (CTR) thumbnail của từng video app đã đăng. Video đủ lượt hiển thị "
+                     "mà CTR dưới ngưỡng → Phòng Đạo diễn thiết kế thumbnail mới (góc nhìn khác, gây tò mò, khớp từ khoá tiêu đề, "
+                     "không sai sự thật) rồi đặt lên video trên YouTube. Không đổi tiêu đề, mô tả hay trạng thái công khai. "
+                     "Kênh cần xác minh số điện thoại để dùng thumbnail tùy chỉnh."),
+    ConfigField("thumb_ctr_threshold_pct", "Ngưỡng CTR phải đổi thumbnail (%)", "thumbnail", "float",
+                help="Mặc định 4%. CTR đo trên số liệu từ lần đổi thumbnail gần nhất (hoặc từ lúc đăng), tối đa 28 ngày."),
+    ConfigField("thumb_ctr_min_impressions", "Số lượt hiển thị tối thiểu trước khi đánh giá CTR", "thumbnail", "int",
+                help="Ít lượt hiển thị thì CTR dao động mạnh, chưa đủ tin cậy. Mặc định 500."),
+    ConfigField("thumb_ctr_cooldown_days", "Chờ bao nhiêu ngày sau mỗi lần đổi", "thumbnail", "int",
+                help="Để ảnh mới có đủ số liệu riêng. YouTube cập nhật số liệu chậm 1–2 ngày. Mặc định 3."),
+    ConfigField("thumb_ctr_max_changes", "Tối đa số lần agent tự đổi một video", "thumbnail", "int",
+                help="Đổi quá nhiều lần một video không giúp được; sau đó agent chỉ báo để bạn xem lại tiêu đề/nội dung."),
+    ConfigField("thumb_ctr_max_per_run", "Mỗi lần chạy đổi tối đa bao nhiêu video", "thumbnail", "int"),
     ConfigField("ai_image_provider", "Nguồn ảnh AI", "ai_images", "select", ("auto", "cloudflare", "fal", "off"),
                 "auto: Cloudflare Workers AI (miễn phí ~150 ảnh/ngày) trước, hết hạn mức hoặc thiếu key thì dùng fal.ai "
                 "(~0,003 USD/ảnh, tính vào trần ngân sách AI). Ảnh AI chỉ lấp cảnh không có video/ảnh thật phù hợp."),
@@ -313,6 +327,16 @@ def save(session, values: dict[str, Any], clear: list[str], actor: str) -> SaveR
         raise ValueError("Số lần tự chạy lại phải trong khoảng 0–10")
     if not 0 <= float(merged.get("kpi_monthly_revenue_usd", 0)) <= 10_000_000:
         raise ValueError("KPI doanh thu tháng phải là số USD không âm")
+    if not 0.5 <= float(merged.get("thumb_ctr_threshold_pct", 4.0)) <= 30:
+        raise ValueError("Ngưỡng CTR phải trong khoảng 0,5–30%")
+    if not 50 <= int(merged.get("thumb_ctr_min_impressions", 500)) <= 10_000_000:
+        raise ValueError("Số lượt hiển thị tối thiểu phải từ 50 trở lên")
+    if not 1 <= int(merged.get("thumb_ctr_cooldown_days", 3)) <= 60:
+        raise ValueError("Số ngày chờ sau mỗi lần đổi thumbnail phải trong khoảng 1–60")
+    if not 0 <= int(merged.get("thumb_ctr_max_changes", 3)) <= 20:
+        raise ValueError("Số lần tự đổi thumbnail tối đa phải trong khoảng 0–20")
+    if not 1 <= int(merged.get("thumb_ctr_max_per_run", 5)) <= 50:
+        raise ValueError("Số video đổi mỗi lần chạy phải trong khoảng 1–50")
     if not 1 <= int(merged.get("growth_max_stories_per_day", 6)) <= 24:
         raise ValueError("Trần số video/ngày của Ban Tăng trưởng phải trong khoảng 1–24")
     if not 0 < float(merged.get("budget_monthly_usd", 50)) <= 10000:

@@ -48,8 +48,13 @@ Thông tin cần có:
 > - `videos.update` (status only): when the owner enables full automation, switches the tool's own videos from private to
 >   public after a waiting period (default 2 hours) during which the owner is notified on Telegram and can cancel.
 > - `channels.list` (mine): confirms which channel is authorized.
+> - `thumbnails.set`: sets the thumbnail of the tool's own videos — at upload, when the owner clicks "regenerate", or when a
+>   video's thumbnail click-through rate stays below the owner's threshold (default 4%, at least 500 impressions, at most
+>   3 changes per video, 3 days apart). Titles, descriptions and privacy are not changed by this step.
 > - YouTube Analytics API `reports.query` (channel==MINE): reads the owner's own daily and per-video views, watch time and
->   estimated ad revenue to plan content against a monthly revenue goal.
+>   estimated ad revenue to plan content against a monthly revenue goal, and thumbnail impressions/click-through rate.
+> - YouTube Reporting API (`jobs.create`, `jobs.reports.list`, report download) for report type `channel_reach_basic_a1`:
+>   daily thumbnail impressions and click-through rate of the owner's own videos, when the targeted query does not return them.
 >
 > Videos are long-form (≥ 10 minutes) Vietnamese commentary on electric-vehicle news. Every factual claim is checked against
 > the cited public source before rendering, sources are listed in the description, and AI voice-over is disclosed with

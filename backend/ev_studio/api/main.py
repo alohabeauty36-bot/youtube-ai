@@ -159,7 +159,7 @@ def story_detail(db: Session, st: Story) -> dict:
         out["render"] = {"id": r.id, "sha256": r.sha256, "duration": r.duration, "width": r.width, "height": r.height, "qa": r.qa,
                          "qa_passed": r.qa_passed, "is_demo": r.is_demo, "video_url": media_url(st.id, "video"),
                          "preview_url": media_url(st.id, "preview"), "srt_url": media_url(st.id, "srt"),
-                         "thumbnails": [media_url(st.id, f"thumbnail_{i}") for i in range(len(r.thumbnail_paths or []))]}
+                         "thumbnails": [_thumb_url(st.id, i, x) for i, x in enumerate(r.thumbnail_paths or [])]}
         v = db.scalar(select(SEOVariant).where(SEOVariant.render_id == r.id).order_by(SEOVariant.created_at.desc()))
         out["seo"] = {"id": v.id, "title_options": v.title_options, "selected_index": v.selected_index, "description": v.description,
                       "tags": v.tags, "chapters": v.chapters} if v else None
@@ -178,7 +178,31 @@ def story_detail(db: Session, st: Story) -> dict:
                        "new_story_id": e.new_story_id} for e in db.scalars(select(ReviewEvent).where(ReviewEvent.story_id == st.id))]
     ch = db.get(Channel, st.channel_id) if st.channel_id else None
     out["channel"] = {"id": ch.id, "title": ch.title, "youtube_channel_id": ch.youtube_channel_id, "is_demo": ch.is_demo} if ch else None
+    out["thumbnail"] = thumbnail_info(db, st, r)
     return out
+
+
+def _thumb_url(sid: str, i: int, path: str) -> str:
+    try:  # đổi ảnh → đổi URL, trình duyệt không hiện ảnh cũ trong cache
+        ver = Path(path).stat().st_mtime_ns
+    except OSError:
+        ver = 0
+    return media_url(sid, f"thumbnail_{i}") + f"&v={ver}"
+
+
+def thumbnail_info(db: Session, st: Story, r: Render | None) -> dict:
+    from ..agents.thumb_ctr import story_ctr
+    from ..services import thumbnail_refresh as tr
+
+    s = get_settings()
+    live = tr.on_youtube(db, st.id)
+    paths = (r.thumbnail_paths or []) if r else []
+    return {"on_youtube_index": next((i for i, x in enumerate(paths) if x == live), None), "on_youtube_known": bool(live),
+            "can_push": tr.uploaded_video(db, st) is not None, "ctr": story_ctr(db, st.id),
+            "threshold_pct": s.thumb_ctr_threshold_pct, "agent_enabled": s.thumb_ctr_watch,
+            "history": [{"at": c.at, "actor": c.actor, "action": c.action, "reason": c.reason, "headline": c.headline,
+                         "ctr_before_pct": c.ctr_before_pct, "impressions_before": c.impressions_before, "uploaded": c.uploaded,
+                         "error": c.error, "source": c.source} for c in reversed(tr.history(db, st.id))][:20]}
 
 
 def get_story(db: Session, story_id: str) -> Story:
@@ -669,6 +693,60 @@ def thumbnail_preview_image(v: Literal["A", "B"] = Query("A"), t: str = Query(..
     if not p.exists():
         raise HTTPException(404, "Chưa có ảnh tạo thử")
     return FileResponse(p, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+class ThumbRegenIn(BaseModel):
+    upload: bool = False  # tạo xong đặt luôn lên video trên YouTube
+    variant: int = Field(0, ge=0, le=1)  # 0 = ảnh A (nền AI), 1 = ảnh B (nền từ video)
+
+
+@app.post("/api/stories/{sid}/thumbnail/regenerate")
+def thumbnail_regenerate(sid: str, body: ThumbRegenIn = Body(default=ThumbRegenIn()), db: Session = Depends(get_db),
+                         actor: Actor = Depends(require_owner)):
+    """Thiết kế lại thumbnail A/B (góc nhìn khác bản cũ, chuẩn CTR). Chỉ đổi ảnh — không đổi tiêu đề, mô tả, quyền riêng tư."""
+    from ..agents.thumb_ctr import story_ctr
+    from ..services import thumbnail_refresh as tr
+
+    st = get_story(db, sid)
+    m = story_ctr(db, sid) or {}
+    res = tr.regenerate(db, st, actor=actor.name, reason="Chủ kênh bấm tạo lại", upload=body.upload, variant=body.variant,
+                        ctr_pct=m.get("ctr_pct"), impressions=m.get("impressions"))
+    db.commit()
+    return res
+
+
+class ThumbUploadIn(BaseModel):
+    index: int = Field(0, ge=0, le=1)
+
+
+@app.post("/api/stories/{sid}/thumbnail/upload")
+def thumbnail_upload(sid: str, body: ThumbUploadIn = Body(default=ThumbUploadIn()), db: Session = Depends(get_db),
+                     actor: Actor = Depends(require_owner)):
+    """Đặt ảnh A hoặc B đang có lên video trên YouTube (video chưa tải lên → chọn ảnh này để dùng khi tải lên)."""
+    from ..services import thumbnail_refresh as tr
+
+    st = get_story(db, sid)
+    res = tr.upload_existing(db, st, actor=actor.name, index=body.index, reason="Chủ kênh chọn ảnh")
+    db.commit()
+    return res
+
+
+@app.get("/api/thumbnails/ctr")
+def thumbnails_ctr(db: Session = Depends(get_db), actor: Actor = Depends(current_actor)):
+    from ..agents.thumb_ctr import last_run
+
+    s = get_settings()
+    return {"last": last_run(db), "config": {k: getattr(s, k) for k in (
+        "thumb_ctr_watch", "thumb_ctr_threshold_pct", "thumb_ctr_min_impressions", "thumb_ctr_cooldown_days",
+        "thumb_ctr_max_changes", "thumb_ctr_max_per_run")}}
+
+
+@app.post("/api/thumbnails/ctr/run")
+def thumbnails_ctr_run(db: Session = Depends(get_db), actor: Actor = Depends(require_owner)):
+    """Chạy agent CTR ngay: đọc CTR từng video, video dưới ngưỡng → thumbnail mới được đặt lên YouTube."""
+    from ..agents.thumb_ctr import ctr_watch
+
+    return ctr_watch(db, actor=actor.name)
 
 
 @app.post("/api/stories/{sid}/assets/search")
