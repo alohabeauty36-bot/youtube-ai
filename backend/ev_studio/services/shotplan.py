@@ -20,26 +20,45 @@ from .ranker import strip_accents
 log = logging.getLogger(__name__)
 KINDS = ("broll", "keypoint", "question", "stat")
 
-# (mẫu trong lời đọc đã bỏ dấu, từ khoá tiếng Anh cho kho tư liệu)
-TOPICS: list[tuple[str, str]] = [
-    (r"tram sac|sac nhanh|cong sac|tru sac|cay sac|sac dien|\bsac\b", "electric car charging station"),
-    (r"\bpin\b|battery|kwh|ki lo oat|dung luong", "electric vehicle battery"),
-    (r"xe may dien|xe ga dien|xe hai banh", "electric scooter city street"),
-    (r"chung cu|bai do|ham xe|gara", "underground parking garage cars"),
-    (r"nha may|san xuat|day chuyen|lap rap", "car factory assembly line"),
-    (r"chinh sach|quy dinh|nghi dinh|thong tu|chinh phu|bo cong thuong|le phi|thue", "government policy documents meeting"),
-    (r"thi truong|doanh so|canh tranh|hang xe|dai ly|showroom", "car dealership showroom"),
-    (r"gia ban|chi phi|tien|tiet kiem|hoa don|uu dai|giam gia|tra gop|khuyen mai", "calculator money saving"),
-    (r"xang|dau|cay xang|nhien lieu", "gas station fuel pump"),
-    (r"khi thai|o nhiem|moi truong|carbon|xanh", "city air pollution traffic"),
-    (r"bao duong|sua chua|bao hanh|ky thuat vien", "car mechanic workshop"),
-    (r"luoi dien|dien nang|nang luong|mat troi|dien luc", "power grid electricity lines"),
-    (r"ung dung|app|dien thoai|phan mem|cap nhat", "smartphone app car"),
-    (r"duong dai|cao toc|hanh trinh|di tinh|quang duong|\bkm\b|ki lo met", "car driving highway"),
-    (r"thanh pho|noi do|giao thong|ket xe|un tac|pho", "city traffic motorbikes"),
-    (r"gia dinh|tre em|nguoi dung|chu xe|khach hang|nguoi mua", "family car ownership"),
-    (r"tuong lai|xu huong|cong nghe|tu lai|thong minh", "futuristic electric car technology"),
-    (r"an toan|tai nan|chay no|phong chay", "car safety test"),
+# (mẫu trong lời đọc đã bỏ dấu, các từ khoá tiếng Anh cho kho tư liệu — xoay vòng để cảnh cùng chủ đề không cùng một hình)
+TOPICS: list[tuple[str, tuple[str, ...]]] = [
+    (r"tram sac|sac nhanh|cong sac|tru sac|cay sac|sac dien|\bsac\b",
+     ("electric car charging station", "hand plugging ev charger", "charging cable close up", "ev charging station night",
+      "row of ev chargers parking", "charging port electric car")),
+    (r"\bpin\b|battery|kwh|ki lo oat|dung luong",
+     ("electric vehicle battery", "battery cells factory", "battery pack technology", "battery level indicator screen")),
+    (r"xe may dien|xe ga dien|xe hai banh",
+     ("electric scooter city street", "scooter rider traffic asia", "motorbike parking street", "electric scooter charging")),
+    (r"chung cu|bai do|ham xe|gara",
+     ("underground parking garage cars", "apartment building parking lot", "car park ramp", "residential building aerial")),
+    (r"nha may|san xuat|day chuyen|lap rap",
+     ("car factory assembly line", "industrial robot arm welding", "factory workers production line", "car body painting robot")),
+    (r"chinh sach|quy dinh|nghi dinh|thong tu|chinh phu|bo cong thuong|le phi|thue",
+     ("government policy documents meeting", "signing documents desk", "conference room meeting", "stamp official document")),
+    (r"thi truong|doanh so|canh tranh|hang xe|dai ly|showroom",
+     ("car dealership showroom", "new cars parked row", "stock market chart screen", "salesman handing car keys")),
+    (r"gia ban|chi phi|tien|tiet kiem|hoa don|uu dai|giam gia|tra gop|khuyen mai",
+     ("calculator money saving", "counting cash hands", "wallet money coins", "paying bill smartphone")),
+    (r"xang|dau|cay xang|nhien lieu",
+     ("gas station fuel pump", "refueling car nozzle", "fuel price sign", "oil refinery")),
+    (r"khi thai|o nhiem|moi truong|carbon|xanh",
+     ("city air pollution traffic", "exhaust smoke car", "green forest aerial", "smog city skyline")),
+    (r"bao duong|sua chua|bao hanh|ky thuat vien",
+     ("car mechanic workshop", "mechanic checking engine", "car lift service garage", "technician tablet diagnostics")),
+    (r"luoi dien|dien nang|nang luong|mat troi|dien luc",
+     ("power grid electricity lines", "solar panels field", "electric substation", "wind turbines landscape")),
+    (r"ung dung|app|dien thoai|phan mem|cap nhat",
+     ("smartphone app car", "hand scrolling smartphone", "car touchscreen dashboard", "phone map navigation")),
+    (r"duong dai|cao toc|hanh trinh|di tinh|quang duong|\bkm\b|ki lo met",
+     ("car driving highway", "road trip mountain road", "highway aerial view", "driver hands steering wheel")),
+    (r"thanh pho|noi do|giao thong|ket xe|un tac|pho",
+     ("city traffic motorbikes", "traffic jam rush hour", "busy intersection aerial", "city street night traffic")),
+    (r"gia dinh|tre em|nguoi dung|chu xe|khach hang|nguoi mua",
+     ("family car ownership", "family loading car trunk", "couple buying car", "woman driving car smiling")),
+    (r"tuong lai|xu huong|cong nghe|tu lai|thong minh",
+     ("futuristic electric car technology", "self driving car sensors", "digital technology abstract", "futuristic city night")),
+    (r"an toan|tai nan|chay no|phong chay",
+     ("car safety test", "fire truck emergency", "car crash test dummy", "firefighter extinguisher")),
 ]
 GENERIC = ["electric car driving road", "electric car charging cable", "modern car interior dashboard", "aerial highway traffic",
            "city street cars night", "electric suv exterior", "hand plugging ev charger", "car driving countryside road"]
@@ -65,6 +84,8 @@ Trả về DUY NHẤT JSON: {"shots": [{"idx": 0, "kind": "broll|keypoint|questi
 "image_prompt_en": "...", "claim_id": null}]}, đủ MỌI idx được cho.
 - query_en: 2–5 từ tiếng Anh, mô tả cảnh quay CỤ THỂ, quay được (vd "ev charging station night", "hand holding smartphone
   app", "car dealership showroom"). Không tên thương hiệu, không người nổi tiếng, không chữ. Cảnh liền nhau không trùng query.
+  CHỐNG LẶP HÌNH: một query_en dùng cho TỐI ĐA 2 cảnh trong cả video. Cùng ý lặp lại thì đổi chủ thể / góc máy / bối cảnh
+  (cận cảnh tay cắm sạc → toàn cảnh trạm sạc ban đêm → flycam bãi đỗ). Số query khác nhau ≥ 60% số cảnh.
 - kind: broll (mặc định, chỉ hình + phụ đề) | keypoint (hiện câu nhấn mạnh) | question (câu hỏi mở cho người xem) |
   stat (chỉ khi cảnh nhắc đúng một claim có số liệu trong CLAIMS; ghi claim_id). Khoảng 1/3 số cảnh là keypoint.
 - overlay_vi: 3–9 từ tiếng Việt có dấu, tóm ý chính của cảnh, KHÔNG thêm số liệu hay dữ kiện không có trong lời đọc.
@@ -86,16 +107,19 @@ def overlay_phrase(text: str, max_words: int = 8) -> str:
     return out + ("…" if len(w) > max_words else "")
 
 
-def heuristic_query(text: str, recent: list[str], k: int) -> str:
+def heuristic_query(text: str, recent: list[str], k: int, counts: dict[str, int] | None = None) -> str:
+    """Từ khoá theo chủ đề lời đọc; cùng chủ đề lặp lại thì xoay sang biến thể ít dùng nhất (khác hình)."""
     t = strip_accents(text.lower())
+    counts = counts if counts is not None else {}
     scored = []
-    for pat, q in TOPICS:
+    for pat, qs in TOPICS:
         n = len(re.findall(pat, t))
         if n:
-            scored.append((n, q))
-    for _, q in sorted(scored, key=lambda x: -x[0]):
-        if q not in recent[-3:]:
-            return q
+            scored.append((n, qs))
+    for _, qs in sorted(scored, key=lambda x: -x[0]):
+        options = [q for q in qs if q not in recent[-3:]]
+        if options:
+            return min(options, key=lambda q: (counts.get(q, 0), qs.index(q)))
     for i in range(len(GENERIC)):
         q = GENERIC[(k + i) % len(GENERIC)]
         if q not in recent[-3:]:
@@ -104,10 +128,11 @@ def heuristic_query(text: str, recent: list[str], k: int) -> str:
 
 
 def heuristic_plan(scenes: list[dict], stat_claims: dict[str, dict]) -> list[dict]:
-    plan, recent = [], []
+    plan, recent, counts = [], [], {}
     for k, sc in enumerate(scenes):
-        q = heuristic_query(sc["text"], recent, k)
+        q = heuristic_query(sc["text"], recent, k, counts)
         recent.append(q)
+        counts[q] = counts.get(q, 0) + 1
         t = strip_accents(sc["text"])
         claim = next((cid for cid, c in stat_claims.items() if c.get("_excerpt") and c["_excerpt"] in t), None)
         kind = "stat" if claim else "question" if sc["text"].strip().endswith("?") else "keypoint" if k % 3 == 1 else "broll"
@@ -156,8 +181,10 @@ def plan_shots(scenes: list[dict], *, claims: list[dict], claim_map: list[dict],
     excerpts = {e["claim_id"]: strip_accents(e.get("relevant_script_excerpt") or "")[:50] for e in claim_map}
     stat_claims = {c["claim_key"]: {**c, "_excerpt": excerpts.get(c["claim_key"], "")} for c in claims
                    if c.get("value") not in (None, "") and re.search(r"\d", str(c.get("value")))}
+    from .visual_variety import diversify_queries
+
     if brain is None:
-        return heuristic_plan(scenes, stat_claims)
+        return diversify_queries(heuristic_plan(scenes, stat_claims))
     from ..agents.brain import Task
 
     user = json.dumps({"title": title, "pillar": pillar,
@@ -168,7 +195,7 @@ def plan_shots(scenes: list[dict], *, claims: list[dict], claim_map: list[dict],
     try:
         res, _usage = brain.ask(Task("dao_dien", SYSTEM, user, lambda raw: validate_llm_plan(raw, scenes, stat_claims),
                                      None, query=title, story_id=story_id, max_tokens=9000))
-        return res
+        return diversify_queries(res)
     except Exception as e:  # noqa: BLE001 — hết ngân sách / lỗi mạng / sai schema: vẫn dựng được bằng từ điển
         log.info("Phòng Đạo diễn dùng từ điển thay Claude: %s", e)
-        return heuristic_plan(scenes, stat_claims)
+        return diversify_queries(heuristic_plan(scenes, stat_claims))

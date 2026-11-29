@@ -10,6 +10,13 @@ from .ranker import strip_accents
 
 MIN_S, TARGET_S, MAX_S = 3.0, 5.5, 9.0
 SPLIT_S = 7.0  # cảnh dài hơn MAX_S được chia thành các đoạn ≤ 7 giây
+# Mở đầu (45 giây đầu) cắt cảnh nhanh hơn: người xem quyết định ở lại hay bấm đi trong vài chục giây đầu
+HOOK_S, HOOK_TARGET_S, HOOK_MAX_S, HOOK_SPLIT_S = 45.0, 3.5, 5.0, 3.5
+
+
+def _limits(t: float) -> tuple[float, float, float]:
+    """(target, max, split) theo thời điểm bắt đầu cảnh."""
+    return (HOOK_TARGET_S, HOOK_MAX_S, HOOK_SPLIT_S) if t < HOOK_S else (TARGET_S, MAX_S, SPLIT_S)
 
 
 @dataclass
@@ -32,7 +39,10 @@ def group_segments(segments: list[dict], total: float) -> list[SceneSpec]:
         dur_cur = (cur[-1]["end"] - cur[0]["start"]) if cur else 0
         seg_d = s["end"] - s["start"]
         new_par = bool(cur) and s["paragraph_idx"] != cur[-1]["paragraph_idx"]
-        if cur and (dur_cur + seg_d > MAX_S or (dur_cur >= TARGET_S) or (new_par and dur_cur >= MIN_S)):
+        target, mx, _ = _limits(cur[0]["start"] if cur else s["start"])
+        # vùng mở đầu: chỉ ngắt khi cảnh hiện tại đã đủ 3 giây (cảnh luôn 3–9 giây)
+        overflow = dur_cur + seg_d > mx and (dur_cur >= MIN_S or mx >= MAX_S)
+        if cur and (overflow or (dur_cur >= target) or (new_par and dur_cur >= MIN_S)):
             groups.append(cur)
             cur = []
         cur.append(s)
@@ -49,8 +59,9 @@ def group_segments(segments: list[dict], total: float) -> list[SceneSpec]:
     out: list[SceneSpec] = []
     for sc in scenes:
         d = sc.end - sc.start
-        if d > MAX_S:
-            n = math.ceil(d / SPLIT_S)
+        _, mx, split = _limits(sc.start)
+        if d > mx:
+            n = max(1, min(math.ceil(d / split), math.floor(d / MIN_S)))  # mỗi phần vẫn ≥ 3 giây
             step = d / n
             for k in range(n):
                 part = SceneSpec(0, sc.start + k * step, sc.start + (k + 1) * step, sc.segment_keys, sc.text)
@@ -61,7 +72,8 @@ def group_segments(segments: list[dict], total: float) -> list[SceneSpec]:
     # gộp cảnh < 4s vào cảnh trước nếu không vượt 12s
     merged: list[SceneSpec] = []
     for sc in out:
-        if merged and (sc.end - sc.start) < MIN_S and (sc.end - merged[-1].start) <= MAX_S:
+        _, mx, _ = _limits(merged[-1].start if merged else sc.start)
+        if merged and (sc.end - sc.start) < MIN_S and (sc.end - merged[-1].start) <= max(mx, MAX_S):
             merged[-1].end = sc.end
             merged[-1].segment_keys += [k for k in sc.segment_keys if k not in merged[-1].segment_keys]
             merged[-1].text += " " + sc.text
@@ -135,8 +147,8 @@ def assign_visuals(scenes: list[SceneSpec], *, claim_map: list[dict], claims: di
 
 # ------------------------------------------------------------------ nền + lớp phủ theo kế hoạch cảnh quay
 
-MAX_USES = {"video": 3, "image": 2}
-NO_REPEAT_WINDOW = 5  # cùng một tư liệu không xuất hiện lại trong 5 cảnh liền
+MAX_USES = {"video": 2, "image": 1}  # video dùng lại tối đa 2 lần (đoạn khác + khung cắt khác), ảnh tĩnh 1 lần
+NO_REPEAT_WINDOW = 8  # cùng một tư liệu không xuất hiện lại trong 8 cảnh liền
 
 
 def special_kind(sc: SceneSpec, *, excerpt_to_claim: list[tuple[str, str]], claims: dict[str, dict], used: dict,
@@ -161,23 +173,38 @@ def special_kind(sc: SceneSpec, *, excerpt_to_claim: list[tuple[str, str]], clai
 
 
 def pick_background(idx: int, query: str | None, assets: list[dict], by_query: dict[str, list[str]], uses: dict[str, int],
-                    last_seen: dict[str, int]) -> dict | None:
-    """Chọn tư liệu cho cảnh: đúng từ khoá trước, rồi tư liệu ít dùng nhất; không lặp trong NO_REPEAT_WINDOW cảnh."""
+                    last_seen: dict[str, int], prev_id: str | None = None, near: dict[str, set[str]] | None = None) -> dict | None:
+    """Chọn tư liệu cho cảnh: đúng từ khoá trước, rồi tư liệu ít dùng nhất; không lặp trong NO_REPEAT_WINDOW cảnh.
+    Ưu tiên tư liệu chưa lên hình ở video gần đây của kênh (a["recent"]) và không giống hình cảnh liền trước (near)."""
     by_id = {a["id"]: a for a in assets}
+    near = near or {}
+    similar_prev = near.get(prev_id or "", set()) | ({prev_id} if prev_id else set())
 
     def ok(a):
-        return uses.get(a["id"], 0) < MAX_USES.get(a["media_type"], 2) and idx - last_seen.get(a["id"], -99) > NO_REPEAT_WINDOW
+        return uses.get(a["id"], 0) < MAX_USES.get(a["media_type"], 1) and idx - last_seen.get(a["id"], -99) > NO_REPEAT_WINDOW
+
+    def rank(a):
+        return (a["id"] in similar_prev, uses.get(a["id"], 0), bool(a.get("recent")), a["media_type"] != "video")
 
     cands = [by_id[i] for i in by_query.get(query or "", []) if i in by_id and ok(by_id[i])]
+    cands = [a for a in cands if a["id"] not in similar_prev] or cands
     if not cands:
         cands = [a for a in assets if ok(a)]
-    if not cands:  # thiếu tư liệu: cho dùng lại (đoạn khác của clip), vẫn tránh lặp trong cửa sổ cảnh liền nhau
+    if not cands:  # thiếu tư liệu: cho dùng lại (đoạn khác của clip, khung cắt khác), vẫn tránh lặp trong cửa sổ cảnh liền nhau
         cands = [a for a in assets if idx - last_seen.get(a["id"], -99) > min(NO_REPEAT_WINDOW, max(1, len(assets) - 1))]
     if not cands:
         cands = [a for a in assets if last_seen.get(a["id"], -99) != idx - 1]
     if not cands:
         return None
-    a = min(cands, key=lambda a: (uses.get(a["id"], 0), a["media_type"] != "video"))
+    a = min(cands, key=rank)
     uses[a["id"]] = uses.get(a["id"], 0) + 1
     last_seen[a["id"]] = idx
     return a
+
+
+REFRAMES = ("center", "left", "right", "top")
+
+
+def reframe_for(use_no: int) -> str | None:
+    """Lần dùng thứ 2 trở đi của cùng một tư liệu: cắt cận một vùng khác của khung hình để trông như cảnh quay khác."""
+    return None if use_no <= 1 else REFRAMES[(use_no - 2) % len(REFRAMES)]

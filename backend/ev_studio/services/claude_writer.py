@@ -148,7 +148,9 @@ class AnthropicWriter:
     def write_script(self, ctx):
         from .fact_checker import prompt_note
 
-        system = self.bundle.system + prompt_note("script") + "\n\n" + self.bundle.pillar_profiles[ctx["pillar"]]
+        from .hooks import script_note
+
+        system = self.bundle.system + prompt_note("script") + script_note() + "\n\n" + self.bundle.pillar_profiles[ctx["pillar"]]
         user = render_developer_message(self.bundle, ctx) + "\n\n" + render_user_task(self.bundle, ctx["core_question"])
         raw, usage = self.llm.complete_json(system, user)
         return _validate_script(raw), usage

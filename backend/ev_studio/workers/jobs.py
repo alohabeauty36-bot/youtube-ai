@@ -248,6 +248,11 @@ def _override_script(sv: ScriptVersion, by: str = "cài đặt: Bỏ qua mọi k
     return True
 
 
+def title_keywords(story: Story) -> list[str]:
+    news = story.news_item
+    return [k for k in [*(news.model_names or []), *(news.entities or [])][:8] if k] if news else []
+
+
 def _publishers(news) -> list[str]:
     return [x for x in dict.fromkeys([news.publisher or ""] + [s.get("publisher") or "" for s in (news.supporting_sources or [])]) if x]
 
@@ -266,6 +271,10 @@ def save_script_version(session: Session, story: Story, out: dict, *, created_by
                 out["closing_teaser"] = cleaned.split("\n")[-1].strip()
     rp = latest_pack(session, story)
     news = story.news_item
+    if out.get("spoken_script"):  # chấm sức hút 3 tiêu đề; chế độ giật tít tự chọn tiêu đề mạnh nhất
+        from ..services.hooks import apply_title_pick
+
+        out = apply_title_pick(out, keywords=title_keywords(story))
     pack_claims = rp.content["claims"] + rp.content.get("claims_to_avoid", [])
     source_texts = [news.raw_excerpt] + [x.get("text") or "" for x in (news.supporting_sources or [])]
     supported = " ".join(c["text"] for c in rp.content["claims"] if fc.is_fact(c["status"])) + " " + news.raw_excerpt
@@ -375,6 +384,10 @@ def media_job(session: Session, story: Story, p: Providers) -> dict:
     adir = story_dir(story) / "assets"
     cache = s.artifacts_dir / "_stock_cache"
     approved, rejected, by_query, errors = 0, 0, {}, []
+    from ..services import visual_variety as vv
+
+    recent = vv.recent_channel_usage(session, story)  # tư liệu đã lên hình ở video khác của kênh (21 ngày) → dùng sau cùng
+    skipped_recent = 0
 
     def take(fa, query):
         nonlocal approved, rejected
@@ -412,13 +425,16 @@ def media_job(session: Session, story: Story, p: Providers) -> dict:
         for q in queries:
             if getattr(finder, "fill_only", False) and by_query.get(q):
                 continue  # nguồn ảnh phụ: chỉ tìm cho từ khoá chưa có video/ảnh (tiết kiệm lượt gọi API)
-            try:
-                found = finder.search(q, 2 if finder.name.endswith("_video") else 1)
+            want = 2 if finder.name.endswith("_video") else 1
+            try:  # lấy dư kết quả rồi bỏ tư liệu kênh đã dùng gần đây (kho ảnh luôn trả cùng nhóm kết quả đầu)
+                found = finder.search(q, want * 4 if recent else want)
             except RetryableError as e:  # hết lượt/mất mạng: giữ tư liệu đã có, phần còn lại dùng đồ họa
                 errors.append(f"{finder.name}: {e}")
                 log.warning("Tìm tư liệu '%s' qua %s dừng: %s", q, finder.name, e, extra={"evcs_story_id": story.id})
                 break
-            for fa in found:
+            picked = vv.prefer_fresh(found, recent, want, len(by_query.get(q, [])))
+            skipped_recent += len(found) - len(picked) if recent else 0
+            for fa in picked:
                 try:
                     take(fa, q)
                 except RetryableError as e:
@@ -442,13 +458,15 @@ def media_job(session: Session, story: Story, p: Providers) -> dict:
             ai_made, ai_notes = maker.made, maker.notes[:5]
             session.commit()  # lưu bộ đếm ảnh/ngày ngay
     plan_doc = {"scenes": len(scenes), "plan": plan, "queries": queries, "assets_by_query": by_query, "errors": errors[:10],
-                "planner": plan[0]["source"] if plan else None, "ai_images_made": ai_made, "ai_notes": ai_notes}
+                "planner": plan[0]["source"] if plan else None, "ai_images_made": ai_made, "ai_notes": ai_notes,
+                "recent_channel_assets": len(recent), "skipped_recent": skipped_recent}
     pp = _plan_path(story, sv)
     pp.parent.mkdir(parents=True, exist_ok=True)
     pp.write_text(json.dumps(plan_doc, ensure_ascii=False, indent=1), encoding="utf-8")
     videos = sum(len(v) for k, v in by_query.items() if k != "__library__")
     return {"approved": approved, "rejected": rejected, "queries": len(queries), "planner": plan_doc["planner"],
             "stock_assets": videos, "ai_images_made": ai_made, "fallback_internal_graphics": approved == 0,
+            "skipped_recent": skipped_recent,
             "errors": (errors + ai_notes)[:5]}
 
 
@@ -464,6 +482,7 @@ def storyboard_job(session: Session, story: Story, p: Providers) -> dict:
     import json
 
     from ..services import shotplan
+    from ..services import visual_variety as vv
 
     sv, segs, total = _scene_inputs(session, story)
     news = story.news_item
@@ -492,7 +511,20 @@ def storyboard_job(session: Session, story: Story, p: Providers) -> dict:
             continue
         assets.append({"id": a.id, "path": a.local_path, "media_type": a.media_type, "duration": dur,
                        "illustration": a.is_illustration, "ai": a.is_ai_generated,
-                       "credit": a.license.attribution_text if a.license else None})
+                       "credit": a.license.attribution_text if a.license else None,
+                       "key": vv.asset_key(a.source_url, a.local_path)})
+    # chống lặp hình: đánh dấu tư liệu kênh đã dùng gần đây, bỏ tư liệu gần như trùng hình (dHash), ghi cặp giống nhau
+    recent = vv.recent_channel_usage(session, story)
+    hc = vv.HashCache(get_settings().artifacts_dir / "_dhash_cache.json")
+    gdir0 = story_dir(story) / f"scenes_v{sv.version}"
+    gdir0.mkdir(parents=True, exist_ok=True)
+    for a in assets:
+        a["recent"] = bool(a["key"] and a["key"] in recent)
+        a["dhash"] = hc.get(Path(a["path"]), a["media_type"], gdir0)
+    hc.save()
+    assets, dropped_near = vv.drop_near_duplicates(assets)
+    near = vv.near_map(assets)
+    publishers = _publishers(news)
     for old in session.scalars(select(Scene).where(Scene.story_id == story.id, Scene.script_version_id == sv.id)):
         session.delete(old)
     gdir = story_dir(story) / f"scenes_v{sv.version}"
@@ -508,6 +540,10 @@ def storyboard_job(session: Session, story: Story, p: Providers) -> dict:
     stills: dict[str, Path] = {}
     types: dict[str, int] = {}
     with_footage = 0
+    prev_bg_id = None
+    rows: list[dict] = []
+    previews: list[Path] = []
+    by_aid = {a["id"]: a for a in assets}
     for sc in scenes:
         pl = plan.get(sc.idx, {})
         kind, claim_id = storyboard.special_kind(sc, excerpt_to_claim=excerpt_to_claim, claims=claim_info, used=used,
@@ -552,17 +588,23 @@ def storyboard_job(session: Session, story: Story, p: Providers) -> dict:
             bg = {"kind": "graphic", "path": str(gpath), "motion": "zoom_in"}
             overlay = None
         else:
-            bg_asset = storyboard.pick_background(sc.idx, pl.get("query_en"), assets, by_query, uses, last_seen)
+            bg_asset = storyboard.pick_background(sc.idx, pl.get("query_en"), assets, by_query, uses, last_seen,
+                                                  prev_id=prev_bg_id, near=near)
             if bg_asset is not None:
                 with_footage += 1
                 off = 0.0
+                n_use = uses[bg_asset["id"]]
                 if bg_asset["media_type"] == "video" and bg_asset["duration"]:
                     span = max(0.0, bg_asset["duration"] - (sc.end - sc.start) - 0.5)
-                    off = round(((uses[bg_asset["id"]] - 1) * 0.37 * span) % (span + 0.01), 2) if span > 0 else 0.0
+                    off = round(((n_use - 1) * 0.5 * span + (0.15 * span if n_use > 1 else 0)) % (span + 0.01), 2) if span > 0 else 0.0
                 bg = {"kind": "video" if bg_asset["media_type"] == "video" else "image", "path": bg_asset["path"],
                       "offset": off, "motion": motion}
-            else:
-                bg = {"kind": "graphic", "path": str(graphics.backdrop(gdir / f"backdrop_{sc.idx % 5}.png", sc.idx % 5)), "motion": motion}
+                rf = storyboard.reframe_for(n_use)
+                if rf:
+                    bg["reframe"] = rf
+            else:  # nền đồ họa: đổi tông theo cảnh (12 biến thể) để không lặp 5 hình
+                bg = {"kind": "graphic", "path": str(graphics.backdrop(gdir / f"backdrop_{sc.idx % 12}.png", sc.idx % 12)), "motion": motion}
+            prev_bg_id = bg_asset["id"] if bg_asset is not None else None
             if kind == "title":
                 overlay = graphics.overlay_title(ov_path, title, sv.content.get("main_angle", ""), f"{story.pillar} · Phân tích", brand, demo)
                 bg["dim"] = 0.2
@@ -584,6 +626,9 @@ def storyboard_job(session: Session, story: Story, p: Providers) -> dict:
                 overlay = graphics.overlay_clean(ov_path, brand, demo)
         if overlay is not None and bg_asset is not None and (bg_asset.get("ai") or bg_asset.get("illustration")):
             graphics.add_tag(overlay, "Ảnh minh họa AI" if bg_asset.get("ai") else "Ảnh minh họa")
+        badge = vv.source_badge(sc.text, publishers) if kind in ("broll", "keypoint", "question") else None
+        if overlay is not None and badge:  # lời đọc dẫn báo → hiện "THEO <BÁO>" (thông tin có xuất xứ, thuyết phục hơn)
+            graphics.add_source(overlay, badge)
         # ảnh xem trước của cảnh (trang Tư liệu & cảnh): khung nền + lớp phủ
         prev = gdir / f"scene_{sc.idx:03d}.png"
         if bg["kind"] == "video":
@@ -602,9 +647,24 @@ def storyboard_job(session: Session, story: Story, p: Providers) -> dict:
                                                 "query": pl.get("query_en"), "internal_graphic": bg_asset is None},
                           image_path=str(prev)))
         types[kind] = types.get(kind, 0) + 1
+        rows.append({"idx": sc.idx, "kind": kind, "bg_id": bg_asset["id"] if bg_asset else None,
+                     "bg_key": bg_asset.get("key") if bg_asset else None,
+                     "graphic": bg["path"] if bg_asset is None and kind not in ("formula", "timeline", "pros_cons", "credits") else None,
+                     "dhash": by_aid.get(bg_asset["id"], {}).get("dhash") if bg_asset else None,
+                     "start": sc.start, "end": sc.end, "source_badge": badge})
+        previews.append(prev)
     session.flush()
+    rep = vv.report(rows, recent=recent, dropped_near=len(dropped_near))
+    flags = vv.flags_for(rows)
+    rep["flagged_scenes"] = [r["idx"] for r, f in zip(rows, flags) if f]
+    rep["source_badges"] = sum(1 for r in rows if r.get("source_badge"))
+    rep["hook_cuts"] = sum(1 for r in rows if r["start"] < storyboard.HOOK_S)
+    sheet = vv.contact_sheet(previews, gdir / "contact_sheet.jpg", flags)
+    rep["contact_sheet"] = str(sheet) if sheet else None
+    (gdir / "visual_report.json").write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
     return {"scenes": len(scenes), "types": types, "with_footage": with_footage,
-            "footage_ratio": round(with_footage / max(1, len(scenes)), 2), "planner": doc.get("planner")}
+            "footage_ratio": round(with_footage / max(1, len(scenes)), 2), "planner": doc.get("planner"),
+            "variety_score": rep["score"], "unique_visuals": rep["unique_visuals"]}
 
 
 def strip_accents_(s: str) -> str:
@@ -807,6 +867,11 @@ def qa_job(session: Session, story: Story, p: Providers) -> dict:
     if res["sha256"] != r.sha256:
         res["passed"] = False
         res["checks"].append({"name": "Checksum khớp file render", "ok": False, "detail": "file đã thay đổi"})
+    vr = visual_report(story, sv)
+    if vr:  # chỉ CẢNH BÁO (không chặn): điểm đa dạng hình ảnh
+        res["checks"].append({"name": f"Hình ảnh đa dạng (≥ {vr_good()} điểm)", "ok": bool(vr.get("good")), "blocking": False,
+                              "detail": f"{vr['score']} điểm · {vr['unique_visuals']} hình khác nhau / {vr['body_scenes']} cảnh"
+                                        + (f" · {'; '.join(vr['notes'][:2])}" if vr.get("notes") else "")})
     from ..services import quality_gates as qg
 
     if not res["passed"] and qg.skip_on():  # "Bỏ qua mọi kiểm tra": lỗi Media QA thành cảnh báo (trừ mục không bỏ được)
@@ -814,8 +879,25 @@ def qa_job(session: Session, story: Story, p: Providers) -> dict:
     r.qa, r.qa_passed, r.duration, r.width, r.height = res, res["passed"], res["duration"], res["width"], res["height"]
     session.commit()
     if not r.qa_passed:
-        raise GateBlocked([f"Media QA: {c['name']} — {c['detail']}" for c in res["checks"] if not c["ok"]])
+        raise GateBlocked([f"Media QA: {c['name']} — {c['detail']}" for c in res["checks"] if not c["ok"] and c.get("blocking", True)])
     return {"qa": res["summary"]}
+
+
+def visual_report(story: Story, sv: ScriptVersion) -> dict | None:
+    """Báo cáo chống lặp hình của bản dựng hiện tại (scenes_v<N>/visual_report.json)."""
+    import json as _json
+
+    p = story_dir(story) / f"scenes_v{sv.version}" / "visual_report.json"
+    try:
+        return _json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
+    except ValueError:
+        return None
+
+
+def vr_good() -> int:
+    from ..services.visual_variety import GOOD_SCORE
+
+    return GOOD_SCORE
 
 
 # ------------------------------------------------------------------ 11. upload private

@@ -142,7 +142,8 @@ def test_daily_department_and_story_caps(settings, monkeypatch):
     tokens_for = int((allow + 0.5) / 10 * 1e6)  # output Sonnet $10/1M
     with pytest.raises(budget.BudgetExceeded) as e:
         budget.reserve("bien_kich", "anthropic", "claude-sonnet-5-5", 0, tokens_for)
-    assert "ngày" in str(e.value) or "phòng ban" in str(e.value)
+    # ngày cuối tháng: trần ngày = phần tháng còn lại → trần tháng chặn trước (cùng một lần gọi quá lớn)
+    assert "ngày" in str(e.value) or "phòng ban" in str(e.value) or (w.days_left <= 1 and "tháng" in str(e.value))
     # trần phòng ban: Ban Đào tạo chỉ có 3% của tháng = 0.9 USD
     monkeypatch.setattr(budget, "day_allowance", lambda db, w=None: 100.0)
     with pytest.raises(budget.BudgetExceeded) as e:

@@ -160,6 +160,10 @@ FIELDS: list[ConfigField] = [
     ConfigField("skip_quality_gates", "Bỏ qua mọi kiểm tra (Script QA + Media QA)", "editorial", "bool",
                 help="Bật (mặc định): lỗi kiểm tra kịch bản/video chỉ là cảnh báo, video chạy tiếp, không còn \"Cần người xử lý\" vì QA. "
                      "Vẫn không bỏ được: video dưới 10 phút, hình chưa có giấy phép, kịch bản rỗng."),
+    ConfigField("title_style", "Kiểu tiêu đề & mở đầu", "editorial", "select", ("giat_tit", "can_bang"),
+                "giat_tit (mặc định): tiêu đề giật tít, gây tò mò mạnh (câu hỏi mở, nghịch lý, con số, từ khoá đứng đầu), 15 giây "
+                "đầu ném thẳng vào điều gây sốc nhất, mở vòng lặp tò mò; app chấm điểm 3 tiêu đề và tự chọn tiêu đề mạnh nhất. "
+                "Tiêu đề vẫn phải đúng nội dung video (YouTube phạt tiêu đề sai sự thật). can_bang: gợi tò mò vừa phải."),
     ConfigField("fact_mode", "Cách xử lý tin chưa xác minh", "editorial", "select", ("off", "analysis", "strict"),
                 help="off (mặc định): bỏ qua mọi luật xác minh — không bước nào dừng video vì tin chưa xác minh; kịch bản vẫn được "
                      "dặn ghi nguồn và không thêm thông tin ngoài bài báo (chỉ cảnh báo, không chặn). analysis: video là bài PHÂN TÍCH tin báo chí đã đăng — tin mới có một báo đưa vẫn làm được, "

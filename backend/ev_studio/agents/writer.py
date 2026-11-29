@@ -117,7 +117,9 @@ class AgentWriter:
         from ..services.fact_checker import prompt_note
         from ..services.script_qa import run_script_qa
 
-        system = self.bundle.system + prompt_note("script") + "\n\n" + self.bundle.pillar_profiles[ctx["pillar"]]
+        from ..services.hooks import script_note
+
+        system = self.bundle.system + prompt_note("script") + script_note() + "\n\n" + self.bundle.pillar_profiles[ctx["pillar"]]
         user = render_developer_message(self.bundle, ctx) + "\n\n" + render_user_task(self.bundle, ctx["core_question"])
         pack = ctx.get("research_pack") or {}
         pack_claims = list(pack.get("claims", [])) + list(pack.get("claims_to_avoid", []))

@@ -161,7 +161,8 @@ class Settings(BaseSettings):
     freshness_max_age_hours: float = 24
 
     # --- hình ảnh video ---
-    stock_max_queries: int = 30  # tối đa số từ khoá tìm tư liệu cho một video (Pexels: 200 lượt/giờ)
+    stock_max_queries: int = 45  # tối đa số từ khoá tìm tư liệu cho một video (mỗi từ khoá ≤ 3 cảnh → ~120 cảnh/11 phút)
+    title_style: Literal["giat_tit", "can_bang"] = "giat_tit"  # giật tít + mở đầu gây tò mò mạnh (chủ kênh 29/11/2026)
     music_volume_db: float = -20.0  # nhạc nền (thư viện chủ kênh media_library/music), tự giảm thêm khi có giọng đọc
     channel_brand: str = ""  # chữ logo góc màn hình; trống = tên kênh YouTube
     # Thumbnail: prompt mẫu của chủ kênh (trống = prompt mặc định trong services/thumbnail.py) + ảnh nền AI
@@ -177,7 +178,7 @@ class Settings(BaseSettings):
 
     # --- ảnh minh họa AI (FLUX.1 schnell): lấp cảnh kho tư liệu không có hình phù hợp ---
     ai_image_provider: Literal["auto", "cloudflare", "fal", "off"] = "auto"  # auto: Cloudflare (miễn phí) trước, rồi fal.ai
-    ai_images_per_video: int = 12
+    ai_images_per_video: int = 20  # 3 video/ngày × 20 = 60 ảnh, dưới mức miễn phí ~150 ảnh/ngày của Cloudflare
     cloudflare_account_id: str = ""
     cloudflare_api_token: SecretStr | None = None
     cloudflare_image_model: str = "@cf/black-forest-labs/flux-1-schnell"

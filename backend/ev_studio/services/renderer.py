@@ -42,6 +42,8 @@ def render_scene_clip(image: Path, duration: float, out: Path, ken_burns: bool, 
 
 
 MOTIONS = ("zoom_in", "zoom_out", "pan_right", "pan_left")
+# Dùng lại một video B-roll: phóng 1,3× rồi cắt một vùng khác (giữa / trái / phải / trên) → trông như cảnh quay khác
+REFRAME_CROP = {"center": (288, 162), "left": (0, 162), "right": (576, 162), "top": (288, 0)}
 FADE = 0.35  # giây: lớp chữ trượt + hiện dần
 
 
@@ -68,8 +70,10 @@ def render_layered_clip(bg: dict, overlay: Path | None, duration: float, out: Pa
     grade = f",eq=brightness={-0.25 * dim:.3f}:saturation={1.08 - 0.3 * dim:.3f}" if dim else ",eq=saturation=1.06:contrast=1.03"
     if bg["kind"] == "video":
         inp = ["-ss", f"{float(bg.get('offset') or 0):.2f}", "-stream_loop", "-1", "-i", str(bg["path"])]
-        vf = (f"[0:v]scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,setsar=1,fps={fps}"
-              f"{grade},format=yuv420p[bg]")
+        rf = REFRAME_CROP.get(bg.get("reframe") or "")
+        fit = (f"scale=2496:1404:force_original_aspect_ratio=increase,crop=1920:1080:{rf[0]}:{rf[1]}" if rf
+               else "scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080")
+        vf = f"[0:v]{fit},setsar=1,fps={fps}{grade},format=yuv420p[bg]"
     else:
         inp = ["-i", str(bg["path"])]
         vf = f"[0:v]{_zoompan(bg.get('motion') or 'zoom_in', frames, fps)},setsar=1{grade},format=yuv420p[bg]"

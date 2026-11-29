@@ -209,7 +209,8 @@ def glyph_check(text: str = "ạảãấầẩẫậắằẳẵặẹẻẽế�
 # Phụ đề nằm dưới (y ≈ 760–900) → chữ nhấn đặt góc trên trái, thẻ dữ kiện/số liệu ở giữa, logo kênh góc trên phải.
 
 PALETTES = [((10, 36, 64), (18, 92, 120)), ((24, 20, 52), (88, 40, 120)), ((8, 44, 40), (20, 110, 90)),
-            ((40, 22, 16), (140, 70, 30)), ((14, 26, 48), (40, 70, 140))]
+            ((40, 22, 16), (140, 70, 30)), ((14, 26, 48), (40, 70, 140)), ((44, 12, 24), (130, 30, 60)),
+            ((10, 30, 30), (30, 120, 130)), ((30, 30, 36), (90, 90, 110))]
 
 
 def _rgba() -> tuple[Image.Image, ImageDraw.ImageDraw]:
@@ -402,6 +403,19 @@ def compose_preview(path: Path, base: Path, overlay: Path | None) -> Path:
     if overlay is not None and Path(overlay).exists():
         img.alpha_composite(Image.open(overlay).convert("RGBA"))
     return _save(img.convert("RGB"), path)
+
+
+def add_source(overlay: Path, text: str) -> Path:
+    """Nhãn nguồn góc trên trái ("THEO VNEXPRESS") khi lời đọc đang dẫn báo — người xem thấy thông tin có xuất xứ."""
+    img = Image.open(overlay).convert("RGBA")
+    d = ImageDraw.Draw(img, "RGBA")
+    f = font(28, True)
+    t = text.upper()[:48]
+    tw = d.textlength(t, font=f)
+    d.rounded_rectangle([48, 44, 48 + tw + 60, 98], 12, fill=(0, 0, 0, 150))
+    d.rectangle([48, 44, 58, 98], fill=ACCENT2 + (255,))
+    d.text((76, 53), t, font=f, fill=FG)
+    return _save_rgba(img, overlay)
 
 
 def add_tag(overlay: Path, text: str) -> Path:

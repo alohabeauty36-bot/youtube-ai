@@ -163,6 +163,20 @@ def story_detail(db: Session, st: Story) -> dict:
         v = db.scalar(select(SEOVariant).where(SEOVariant.render_id == r.id).order_by(SEOVariant.created_at.desc()))
         out["seo"] = {"id": v.id, "title_options": v.title_options, "selected_index": v.selected_index, "description": v.description,
                       "tags": v.tags, "chapters": v.chapters} if v else None
+        if v:
+            from ..services.hooks import score_titles, title_style
+            from ..workers.jobs import title_keywords
+
+            out["seo"]["title_scores"] = score_titles(v.title_options, title_keywords(st))
+            out["seo"]["title_style"] = title_style()
+    if cur:
+        from ..workers.jobs import visual_report
+
+        vr = visual_report(st, cur)
+        if vr:
+            vr = {k: v_ for k, v_ in vr.items() if k != "contact_sheet"}
+            vr["contact_sheet_url"] = media_url(st.id, "contact_sheet")
+        out["visual"] = vr
     ups = list(db.scalars(select(YouTubeUpload).where(YouTubeUpload.story_id == st.id)))
     out["uploads"] = [{"id": u.id, "status": u.status, "youtube_video_id": u.youtube_video_id, "privacy_requested": u.privacy_status_requested,
                        "privacy_observed": u.privacy_status_observed, "verified_at": u.verified_at, "attempts": u.attempts,
@@ -715,6 +729,30 @@ def thumbnail_regenerate(sid: str, body: ThumbRegenIn = Body(default=ThumbRegenI
     return res
 
 
+class TitlePickIn(BaseModel):
+    index: int = Field(..., ge=0, le=2)
+
+
+@app.post("/api/stories/{sid}/seo/title")
+def seo_pick_title(sid: str, body: TitlePickIn, db: Session = Depends(get_db), actor: Actor = Depends(require_owner)):
+    """Chủ kênh chọn tiêu đề khác trong 3 phương án. Chưa tải lên: dùng khi tải lên. Đã tải lên: đổi trên YouTube Studio."""
+    st = get_story(db, sid)
+    r = db.get(Render, st.current_render_id) if st.current_render_id else None
+    v = db.scalar(select(SEOVariant).where(SEOVariant.render_id == r.id).order_by(SEOVariant.created_at.desc())) if r else None
+    if v is None:
+        raise HTTPException(409, "Video chưa có SEO (chưa dựng xong)")
+    if body.index >= len(v.title_options or []):
+        raise HTTPException(400, "Không có tiêu đề này")
+    old = v.selected_index
+    v.selected_index = body.index
+    audit(db, actor.name, "seo.title_pick", "story", sid, old=old, new=body.index, title=v.title_options[body.index]["title"])
+    uploaded = db.scalar(select(YouTubeUpload).where(YouTubeUpload.story_id == sid, YouTubeUpload.youtube_video_id.is_not(None)))
+    db.commit()
+    return {"selected_index": v.selected_index, "title": v.title_options[body.index]["title"],
+            "note": "Video đã lên YouTube: tiêu đề mới chỉ lưu trong app — đổi trên YouTube Studio để áp dụng." if uploaded
+            else "Sẽ dùng tiêu đề này khi tải lên."}
+
+
 class ThumbUploadIn(BaseModel):
     index: int = Field(0, ge=0, le=1)
 
@@ -893,6 +931,8 @@ def _media_path(db: Session, st: Story, kind: str) -> Path:
         t = db.scalar(select(TTSSegment).where(TTSSegment.script_version_id == sv.id, TTSSegment.idx == int(kind.split("_")[1])))
         if t:
             return Path(t.path)
+    if kind == "contact_sheet" and sv:
+        return story_dir(st) / f"scenes_v{sv.version}" / "contact_sheet.jpg"
     if kind.startswith("scene_") and sv:
         sc = db.scalar(select(Scene).where(Scene.story_id == st.id, Scene.script_version_id == sv.id, Scene.idx == int(kind.split("_")[1])))
         if sc:

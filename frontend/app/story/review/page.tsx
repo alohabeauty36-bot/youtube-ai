@@ -51,6 +51,55 @@ function ThumbCard({ s, busy, call, note, setNote }: { s: any; busy: string; cal
   );
 }
 
+function VisualCard({ v }: { v: any }) {
+  if (!v) return null;
+  const kind = v.score >= 70 ? "ok" : v.score >= 50 ? "warn" : "bad";
+  return (
+    <Card title="Độ đa dạng hình ảnh" right={<Badge kind={kind}>{v.score}/100 điểm</Badge>}>
+      <div className="row small" style={{ flexWrap: "wrap", gap: 12 }}>
+        <span><b>{v.unique_visuals}</b> hình khác nhau / {v.body_scenes} cảnh</span>
+        <span>Tư liệu thật: <b>{Math.round((v.footage_ratio || 0) * 100)}%</b></span>
+        <span>Dùng lại từ video cũ: <b>{v.reused_from_recent_videos}</b></span>
+        <span>Cặp cảnh liền nhau giống nhau: <b>{v.adjacent_similar}</b></span>
+        <span>Bỏ ảnh trùng hình: <b>{v.near_duplicates_dropped}</b></span>
+        {v.hook_cuts > 0 && <span>Cắt cảnh 45 giây đầu: <b>{v.hook_cuts}</b></span>}
+        {v.source_badges > 0 && <span>Cảnh hiện nguồn báo: <b>{v.source_badges}</b></span>}
+      </div>
+      {v.notes?.length > 0 && <ul className="small">{v.notes.map((n: string, i: number) => <li key={i}>{n}</li>)}</ul>}
+      {v.contact_sheet_url && <a href={mediaUrl(v.contact_sheet_url)} target="_blank" rel="noreferrer">
+        <img src={mediaUrl(v.contact_sheet_url)} alt="Dải ảnh mọi cảnh" style={{ width: "100%", borderRadius: 6, marginTop: 6 }} /></a>}
+      <p className="small muted">Dải ảnh mọi cảnh theo thứ tự (số = cảnh). Viền đỏ: cảnh trùng hình với cảnh gần đó.
+        App tự đổi góc máy cho từ khoá lặp, tránh tư liệu đã lên hình ở video khác trong 21 ngày và bỏ ảnh gần giống nhau.
+        Điểm thấp thường do thiếu Pixabay key hoặc ảnh AI hết lượt — <a href="/settings/#media">Kho tư liệu</a> · <a href="/settings/#ai_images">Ảnh AI</a>.</p>
+    </Card>
+  );
+}
+
+function SeoCard({ s, seo, busy, call }: { s: any; seo: any; busy: string; call: (k: string, fn: () => Promise<any>) => Promise<void> }) {
+  const [msg, setMsg] = useState("");
+  if (!seo) return <Card title="SEO"><p className="muted">Chưa có.</p></Card>;
+  const sc = seo.title_scores || [];
+  return (
+    <Card title="SEO" right={<Badge kind="info">{seo.title_style === "can_bang" ? "Tiêu đề cân bằng" : "Tiêu đề giật tít"}</Badge>}>
+      {seo.title_options.map((t: any, i: number) => {
+        const x = sc[i];
+        return <div key={i} style={{ marginBottom: 6 }}>
+          <div className="row small"><span>{i === seo.selected_index ? "✅" : "▫️"}</span><b>{t.title}</b><Badge>{t.strategy}</Badge>
+            {x && <Badge kind={x.score >= 70 ? "ok" : x.score >= 50 ? "warn" : "bad"}>{x.score} điểm</Badge>}
+            {i !== seo.selected_index && <button className="right" disabled={!!busy}
+              onClick={() => call(`t${i}`, async () => { const r = await api(`/api/stories/${s.id}/seo/title`, { method: "POST", json: { index: i } }); setMsg(r.note); })}>
+              {busy === `t${i}` ? "Đang lưu…" : "Dùng tiêu đề này"}</button>}
+          </div>
+          {x?.reasons?.length > 0 && <div className="small muted" style={{ marginLeft: 22 }}>{x.reasons.join(" · ")}</div>}
+        </div>;
+      })}
+      {msg && <p className="small"><Badge kind="ok">{msg}</Badge></p>}
+      <pre className="small">{seo.description}</pre>
+      <div className="small">Tags: {seo.tags.join(", ")}</div>
+    </Card>
+  );
+}
+
 function Review() {
   const { data: s, error, reload } = useStory();
   const [err, setErr] = useState<any>(null); const [busy, setBusy] = useState(""); const [confirm, setConfirm] = useState(false);
@@ -70,17 +119,12 @@ function Review() {
             {r ? <video controls src={mediaUrl(r.preview_url)} style={{ width: "100%", borderRadius: 8 }} /> : <p className="muted">Chưa dựng.</p>}
             {r && <p className="small muted">{r.width}×{r.height} · {fmtTime(r.duration)} · SHA-256 {r.sha256?.slice(0, 16)}… · <a href={mediaUrl(r.video_url)}>tải MP4 1080p</a> · <a href={mediaUrl(r.srt_url)}>phụ đề .srt</a></p>}
           </Card>
-          {r && <Card title="Media QA">{r.qa?.checks?.map((c: any, i: number) => <div key={i} className="check"><span className="i">{c.ok ? "✅" : "⛔"}</span><span>{c.name} <span className="muted small">{c.detail}</span></span></div>)}</Card>}
+          <VisualCard v={s.visual} />
+          {r && <Card title="Media QA">{r.qa?.checks?.map((c: any, i: number) => <div key={i} className="check"><span className="i">{c.ok ? "✅" : c.blocking === false ? "⚠️" : "⛔"}</span><span>{c.name} <span className="muted small">{c.detail}</span></span></div>)}</Card>}
           {r && <ThumbCard s={s} busy={busy} call={call} note={note} setNote={setNote} />}
         </div>
         <div>
-          <Card title="SEO">
-            {seo ? <>
-              {seo.title_options.map((t: any, i: number) => <div key={i} className="row small"><span>{i === seo.selected_index ? "✅" : "▫️"}</span>{t.title}<Badge>{t.strategy}</Badge></div>)}
-              <pre className="small">{seo.description}</pre>
-              <div className="small">Tags: {seo.tags.join(", ")}</div>
-            </> : <p className="muted">Chưa có.</p>}
-          </Card>
+          <SeoCard s={s} seo={seo} busy={busy} call={call} />
           <Card title="YouTube — RIÊNG TƯ" right={<Badge kind="ok">privacyStatus = private (cố định)</Badge>}>
             <p className="small">Kênh đích: <b>{s.channel?.title || "chưa chọn"}</b> {s.channel?.is_demo && <Badge kind="demo">DEMO</Badge>}</p>
             {!up && <>
