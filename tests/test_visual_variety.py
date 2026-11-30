@@ -137,3 +137,61 @@ def test_title_scores_reward_curiosity_and_pick_best(monkeypatch):
     assert bal["selected_title_index"] == 0 and "title_scores" in bal
     assert "GIẬT TÍT" in hooks.script_note() and "GIẬT TÍT" not in hooks.script_note(
         get_settings().model_copy(update={"title_style": "can_bang"}))
+
+
+def test_car_heavy_video_gets_car_footage():
+    """Video nói nhiều về ô tô → hầu hết cảnh tìm hình ô tô, kể cả cảnh lời đọc nói chung chung (chủ kênh 30/11/2026 19:53)."""
+    texts = ["Chiếc SUV điện mới của VinFast vừa ra mắt.", "Mẫu xe này có giá khá cạnh tranh trong phân khúc ô tô gia đình.",
+             "Điều đáng nói là trải nghiệm lái thực tế.", "Nhiều người vẫn băn khoăn.", "Ô tô điện đang thay đổi thói quen đi lại.",
+             "Liệu đây có phải lựa chọn hợp lý?", "Chúng ta cùng xem tiếp.", "Xe hơi điện cũng cần bảo dưỡng định kỳ."]
+    scenes = [{"idx": i, "text": t, "start": i * 5, "end": i * 5 + 5} for i, t in enumerate(texts)]
+    main = shotplan.main_subject(texts, "SUV điện VinFast: ô tô gia đình có đáng mua?")
+    assert main == shotplan.CAR_TOPIC
+    plan = shotplan.plan_shots(scenes, claims=[], claim_map=[], title="SUV điện VinFast: ô tô gia đình có đáng mua?", pillar="P1")
+    car = [p for p in plan if shotplan.on_topic(p["query_en"], shotplan.CAR_TOPIC)]
+    assert len(car) >= 0.75 * len(plan), [p["query_en"] for p in plan]
+    # Claude chọn từ khoá lạc đề (hoa, bầu trời) cho cảnh nói về ô tô → thay bằng từ khoá ô tô
+    raw = {"shots": [{"idx": i, "kind": "broll", "query_en": "blue sky clouds", "overlay_vi": "Ô tô điện"} for i in range(len(texts))]}
+    fixed = shotplan.validate_llm_plan(raw, scenes, {}, main)
+    assert all(shotplan.on_topic(p["query_en"], main) for p in fixed)
+
+
+def test_keep_relevant_drops_off_topic_stock_results():
+    found = [_fa("u1"), _fa("u2"), _fa("u3")]
+    found[0].scene_description, found[1].scene_description, found[2].scene_description = "flower, garden", "car, suv, road", "cars, traffic"
+    got = vv.keep_relevant(found, "suv driving highway")
+    assert [g.source_url for g in got][0] == "u2" and "u1" not in [g.source_url for g in got]
+    assert vv.keep_relevant(found[:1], "suv driving") == found[:1]  # không có gì khớp → vẫn giữ kết quả đầu
+
+
+def test_animated_text_layers_and_karaoke_subtitles(tmp_path):
+    """Chữ trên màn hình có hiệu ứng (khung trượt, dòng trồi lên, số đếm lên) + phụ đề sáng dần theo giọng đọc."""
+
+
+    from ev_studio.services import renderer, subtitles
+    from ev_studio.services.media import graphics, motion_text
+
+    kp = graphics.overlay_keypoint(tmp_path / "kp.png", "VinFast giảm giá VF 5 còn 468 triệu đồng cho khách mua tháng này "
+                                   "và áp dụng đến hết năm sau", "Điểm chính", "Kênh")
+    graphics.add_source(kp, "Theo VnExpress")
+    items = motion_text.load_layers(kp)
+    anims = [x["anim"] for x in items]
+    assert anims[0] == "static" and "slide" in anims and anims.count("rise") >= 2 and anims[-1] == "static"
+    assert sum(1 for a in anims if a == "rise") <= 3  # chữ dài được thu nhỏ, không cắt mất (tối đa 3 dòng)
+    st = graphics.overlay_stat(tmp_path / "st.png", "150.000", "cổng", "Mạng lưới trạm sạc", "VnExpress", "Kênh")
+    seq = [x for x in motion_text.load_layers(st) if x["anim"] == "count"]
+    assert seq and seq[0]["frames"] > 5 and Path(seq[0]["seq"] % (seq[0]["frames"] - 1)).exists()
+    assert motion_text.count_values("150.000", 4)[-1] == "150.000" and motion_text.count_values("1,5", 3)[-1] == "1,5"
+    assert motion_text.highlight_words("Giá còn 468 triệu đồng") == {2, 3}
+    bg = graphics.backdrop(tmp_path / "bg.png", 1)
+    clip = renderer.render_layered_clip({"kind": "graphic", "path": str(bg), "motion": "zoom_in"}, st, 3.0, tmp_path / "c.mp4", 30)
+    assert round(renderer.video_duration(clip), 1) == 3.0
+    cues = subtitles.build_cues([{"text": "VinFast giảm giá VF 5 còn 468 triệu đồng cho khách mua tháng này, áp dụng đến hết năm.",
+                                  "start": 0, "end": 5}])
+    assert len(cues) == 1  # không để chữ lẻ "năm." thành phụ đề riêng
+    ass = subtitles.write_ass(cues, tmp_path / "a.ass").read_text(encoding="utf-8")
+    assert "\\kf" in ass and "\\fad(120,90)" in ass and "&H0000D7FF" in ass
+    ks = [int(x) for x in __import__("re").findall(r"\\kf(\d+)", ass)]
+    assert sum(ks) == 500  # chữ sáng hết đúng lúc đọc xong câu
+    assert "\\kf" not in subtitles.write_ass(cues, tmp_path / "b.ass", style="classic").read_text(encoding="utf-8")
+

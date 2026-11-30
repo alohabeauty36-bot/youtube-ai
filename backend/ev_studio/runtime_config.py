@@ -244,6 +244,9 @@ FIELDS: list[ConfigField] = [
                 help="Mặc định 14 ngày. 0 = không dọn kho đệm."),
     ConfigField("render_preset", "FFmpeg preset", "render", "select", ("ultrafast", "superfast", "veryfast", "faster", "fast", "medium")),
     ConfigField("render_burn_subtitles", "Gắn cứng phụ đề vào video", "render", "bool"),
+    ConfigField("subtitle_style", "Kiểu phụ đề", "render", "select", ("karaoke", "classic"),
+                "karaoke (mặc định): chữ đậm viền đen, từng từ chuyển trắng → vàng theo giọng đọc, hiện/ẩn mờ nhẹ. "
+                "classic: hộp nền tối, chữ trắng."),
     ConfigField("job_concurrency", "Số job chạy song song", "render", "int", restart=True),
     ConfigField("admin_token", "Mật khẩu chủ kênh (ADMIN_TOKEN)", "security", "secret",
                 help="Bắt buộc khi truy cập từ máy khác. Trên chính máy chạy ứng dụng (127.0.0.1) không cần nhập."),

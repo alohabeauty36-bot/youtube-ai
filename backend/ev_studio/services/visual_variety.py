@@ -99,6 +99,24 @@ def prefer_fresh(found: list, recent: dict[str, int], want: int, have: int) -> l
     return pick
 
 
+# ------------------------------------------------------------------ đúng chủ đề
+
+def relevance(query: str | None, desc: str | None) -> int:
+    """Số từ khoá (đã bỏ góc máy/từ phụ) của truy vấn xuất hiện trong mô tả/tag của tư liệu (Pixabay tags, Pexels alt…)."""
+    from .shotplan import query_words
+
+    if not query or not desc:
+        return 0
+    return len(query_words(query) & query_words(desc))
+
+
+def keep_relevant(found: list, query: str) -> list:
+    """Bỏ tư liệu kho ảnh không khớp từ khoá (vd. tìm "car showroom" ra ảnh hoa). Không còn gì thì giữ kết quả đầu."""
+    scored = [(relevance(query, f.scene_description), i, f) for i, f in enumerate(found)]
+    good = [f for sc, i, f in sorted(scored, key=lambda x: (-x[0], x[1])) if sc > 0]
+    return good or found[:1]
+
+
 # ------------------------------------------------------------------ 3. dHash theo nội dung
 
 def dhash_image(path: Path) -> int | None:

@@ -59,7 +59,60 @@ TOPICS: list[tuple[str, tuple[str, ...]]] = [
      ("futuristic electric car technology", "self driving car sensors", "digital technology abstract", "futuristic city night")),
     (r"an toan|tai nan|chay no|phong chay",
      ("car safety test", "fire truck emergency", "car crash test dummy", "firefighter extinguisher")),
+    # ô tô nói chung — để CUỐI: chủ đề cụ thể hơn (trạm sạc, pin, showroom…) thắng khi số lần nhắc bằng nhau
+    (r"\bo to\b|\boto\b|xe hoi|xe con\b|sedan|\bsuv\b|ban tai|hatchback|crossover|\bmpv\b|xe bon banh|xe 4 banh|\bvf ?\d|vinfast|"
+     r"toyota|hyundai|\bkia\b|mazda|mercedes|\bbmw\b|\bbyd\b|tesla|\bford\b|mitsubishi|\bxe dien\b|\bxe\b",
+     ("car driving city street", "electric car driving road", "suv driving highway", "new car showroom", "car interior dashboard",
+      "sedan parked street", "car headlights night", "car wheel close up", "cars traffic road aerial", "driver hands steering wheel",
+      "electric car parked", "car rear lights city")),
 ]
+# từ khoá hình (tiếng Anh) cho từng chủ đề — dùng để kiểm tra kế hoạch/tư liệu có đúng chủ đề tin không
+TOPIC_TAGS: list[tuple[str, ...]] = [
+    ("charging", "charger", "charge", "station", "plug", "cable"), ("battery", "batteries", "cell", "cells"),
+    ("scooter", "motorbike", "motorcycle", "moped", "bike"), ("parking", "garage", "apartment", "building"),
+    ("factory", "assembly", "robot", "production", "manufacturing"), ("government", "documents", "meeting", "signing", "office"),
+    ("dealership", "showroom", "cars", "car", "dealer"), ("money", "cash", "calculator", "wallet", "coins", "bill"),
+    ("gas", "fuel", "petrol", "pump", "refueling"), ("pollution", "smog", "exhaust", "forest", "environment"),
+    ("mechanic", "repair", "workshop", "engine", "garage"), ("grid", "electricity", "solar", "power", "turbines"),
+    ("smartphone", "phone", "app", "touchscreen", "screen"), ("highway", "road", "driving", "trip", "steering"),
+    ("traffic", "street", "city", "motorbikes", "intersection"), ("family", "couple", "people", "woman", "man"),
+    ("futuristic", "technology", "self", "digital", "sensors"), ("safety", "crash", "fire", "firefighter", "emergency"),
+    ("car", "cars", "suv", "sedan", "vehicle", "automobile", "auto", "driving", "wheel", "headlights", "dashboard"),
+]
+CAR_TOPIC = len(TOPICS) - 1
+
+
+def topic_counts(text: str) -> dict[int, int]:
+    t = strip_accents((text or "").lower())
+    return {i: n for i, (pat, _) in enumerate(TOPICS) if (n := len(re.findall(pat, t)))}
+
+
+def main_subject(texts: list[str], title: str = "") -> int | None:
+    """Chủ đề hình ảnh chính của cả video (vd. ô tô): chủ đề được nhắc nhiều nhất trong lời đọc + tiêu đề (tiêu đề ×3)."""
+    total: dict[int, int] = {}
+    for tx in texts:
+        for i, n in topic_counts(tx).items():
+            total[i] = total.get(i, 0) + n
+    for i, n in topic_counts(title).items():
+        total[i] = total.get(i, 0) + 3 * n
+    if not total:
+        return None
+    best = max(total, key=lambda i: (total[i], -i))
+    return best if total[best] >= 2 else None
+
+
+def query_words(q: str) -> set[str]:
+    stop = {"a", "an", "the", "of", "and", "in", "on", "at", "with", "close", "up", "view", "aerial", "night", "wide", "shot",
+            "slow", "motion", "time", "lapse", "detail", "people", "interior", "sunset"}
+    return {w.rstrip("s") if len(w) > 3 else w for w in re.findall(r"[a-z]+", (q or "").lower()) if w not in stop}
+
+
+def on_topic(q: str, topic: int | None) -> bool:
+    if topic is None:
+        return True
+    tags = {w.rstrip("s") if len(w) > 3 else w for w in TOPIC_TAGS[topic]}
+    return bool(query_words(q) & tags)
+
 GENERIC = ["electric car driving road", "electric car charging cable", "modern car interior dashboard", "aerial highway traffic",
            "city street cars night", "electric suv exterior", "hand plugging ev charger", "car driving countryside road"]
 
@@ -84,6 +137,9 @@ Trả về DUY NHẤT JSON: {"shots": [{"idx": 0, "kind": "broll|keypoint|questi
 "image_prompt_en": "...", "claim_id": null}]}, đủ MỌI idx được cho.
 - query_en: 2–5 từ tiếng Anh, mô tả cảnh quay CỤ THỂ, quay được (vd "ev charging station night", "hand holding smartphone
   app", "car dealership showroom"). Không tên thương hiệu, không người nổi tiếng, không chữ. Cảnh liền nhau không trùng query.
+  ĐÚNG CHỦ ĐỀ: hình phải minh họa đúng thứ lời đọc đang nói. Có `main_visual_subject` (chủ đề video nói nhiều nhất, vd. ô tô)
+  thì ≥ 60% cảnh phải có chủ thể đó trong hình (query chứa một từ trong must_show), kể cả cảnh lời đọc nói chung chung;
+  không dùng cảnh trừu tượng (bầu trời, hoa, văn phòng) khi có thể quay chủ thể chính.
   CHỐNG LẶP HÌNH: một query_en dùng cho TỐI ĐA 2 cảnh trong cả video. Cùng ý lặp lại thì đổi chủ thể / góc máy / bối cảnh
   (cận cảnh tay cắm sạc → toàn cảnh trạm sạc ban đêm → flycam bãi đỗ). Số query khác nhau ≥ 60% số cảnh.
 - kind: broll (mặc định, chỉ hình + phụ đề) | keypoint (hiện câu nhấn mạnh) | question (câu hỏi mở cho người xem) |
@@ -98,25 +154,35 @@ def _clean(s: str) -> str:
     return re.sub(r"\s+", " ", s or "").strip()
 
 
-def overlay_phrase(text: str, max_words: int = 8) -> str:
+_TRAIL = {"và", "của", "là", "có", "cho", "với", "một", "những", "các", "khi", "thì", "mà", "được", "này", "đó", "để", "đến",
+          "từ", "tại", "ở", "về", "trong", "trên", "dưới", "sau", "trước", "hay", "hoặc", "nhưng", "vì", "nên", "rằng", "như"}
+
+
+def overlay_phrase(text: str, max_words: int = 10) -> str:
+    """Câu chữ nhấn trên màn hình: ưu tiên câu có số liệu; lấy vế gọn nhất ≤ max_words từ, không bỏ lửng bằng "…",
+    không kết thúc bằng từ nối; viết hoa chữ đầu."""
     sents = [x.strip() for x in re.split(r"(?<=[.!?…])\s+", text) if x.strip()]
     best = next((x for x in sents if re.search(r"\d", x)), sents[0] if sents else text)
-    clause = re.split(r"[,;:—–]\s+", best)[0]
-    w = clause.split()
-    out = " ".join(w[:max_words]).rstrip(" ,.;:!?…")
-    return out + ("…" if len(w) > max_words else "")
+    clauses = [c.strip() for c in re.split(r"[,;:—–]\s+", best) if c.strip()]
+    good = [c for c in clauses if 3 <= len(c.split()) <= max_words]
+    clause = (max(good, key=lambda c: (bool(re.search(r"\d", c)), len(c.split()))) if good else clauses[0] if clauses else best)
+    w = clause.split()[:max_words]
+    while len(w) > 3 and w[-1].lower().strip(",.;:!?…") in _TRAIL:
+        w = w[:-1]
+    out = " ".join(w).strip(" ,.;:!…")
+    return out[:1].upper() + out[1:] if out else out
 
 
-def heuristic_query(text: str, recent: list[str], k: int, counts: dict[str, int] | None = None) -> str:
-    """Từ khoá theo chủ đề lời đọc; cùng chủ đề lặp lại thì xoay sang biến thể ít dùng nhất (khác hình)."""
-    t = strip_accents(text.lower())
+def heuristic_query(text: str, recent: list[str], k: int, counts: dict[str, int] | None = None,
+                    main: int | None = None) -> str:
+    """Từ khoá theo chủ đề lời đọc; cùng chủ đề lặp lại thì xoay sang biến thể ít dùng nhất (khác hình). Cảnh không nhắc chủ
+    đề nào → dùng chủ đề CHÍNH của cả video (vd. video nói nhiều về ô tô → hình ô tô), không dùng hình chung chung."""
     counts = counts if counts is not None else {}
-    scored = []
-    for pat, qs in TOPICS:
-        n = len(re.findall(pat, t))
-        if n:
-            scored.append((n, qs))
-    for _, qs in sorted(scored, key=lambda x: -x[0]):
+    scored = sorted(((n, i) for i, n in topic_counts(text).items()), key=lambda x: (-x[0], x[1]))
+    groups = [TOPICS[i][1] for _, i in scored]
+    if main is not None and main not in [i for _, i in scored]:
+        groups.append(TOPICS[main][1])
+    for qs in groups:
         options = [q for q in qs if q not in recent[-3:]]
         if options:
             return min(options, key=lambda q: (counts.get(q, 0), qs.index(q)))
@@ -127,10 +193,10 @@ def heuristic_query(text: str, recent: list[str], k: int, counts: dict[str, int]
     return GENERIC[k % len(GENERIC)]
 
 
-def heuristic_plan(scenes: list[dict], stat_claims: dict[str, dict]) -> list[dict]:
+def heuristic_plan(scenes: list[dict], stat_claims: dict[str, dict], main: int | None = None) -> list[dict]:
     plan, recent, counts = [], [], {}
     for k, sc in enumerate(scenes):
-        q = heuristic_query(sc["text"], recent, k, counts)
+        q = heuristic_query(sc["text"], recent, k, counts, main)
         recent.append(q)
         counts[q] = counts.get(q, 0) + 1
         t = strip_accents(sc["text"])
@@ -145,9 +211,10 @@ def _valid_query(q: str) -> bool:
     return bool(q) and q.isascii() and 1 <= len(q.split()) <= 6 and not re.search(r"\d{3,}", q)
 
 
-def validate_llm_plan(raw: dict, scenes: list[dict], stat_claims: dict[str, dict]) -> list[dict]:
-    """Giữ cảnh hợp lệ từ Claude; cảnh thiếu/sai → dùng từ điển. claim_id phải là claim có số liệu đã xác minh."""
-    fallback = {p["idx"]: p for p in heuristic_plan(scenes, stat_claims)}
+def validate_llm_plan(raw: dict, scenes: list[dict], stat_claims: dict[str, dict], main: int | None = None) -> list[dict]:
+    """Giữ cảnh hợp lệ từ Claude; cảnh thiếu/sai → dùng từ điển. claim_id phải là claim có số liệu đã xác minh.
+    Cảnh nói về một chủ đề (vd. ô tô) mà từ khoá Claude chọn lạc đề (không có hình chủ đề đó) → dùng từ khoá theo chủ đề."""
+    fallback = {p["idx"]: p for p in heuristic_plan(scenes, stat_claims, main)}
     got = {s.idx: s for s in ShotPlanLLM.model_validate(raw).shots}
     out, recent = [], []
     for sc in scenes:
@@ -159,6 +226,10 @@ def validate_llm_plan(raw: dict, scenes: list[dict], stat_claims: dict[str, dict
             continue
         q = _clean(s.query_en).lower()
         q = q if _valid_query(q) and q not in recent[-2:] else fb["query_en"]
+        tops = topic_counts(sc["text"])
+        need = max(tops, key=lambda i: (tops[i], -i)) if tops else main
+        if need is not None and not on_topic(q, need) and not (main is not None and on_topic(q, main)):
+            q = fb["query_en"]  # lạc đề so với lời đọc / chủ đề chính của video
         kind = s.kind if s.kind in KINDS else "broll"
         claim = s.claim_id if s.claim_id in stat_claims else None
         if kind == "stat" and not claim:
@@ -183,19 +254,22 @@ def plan_shots(scenes: list[dict], *, claims: list[dict], claim_map: list[dict],
                    if c.get("value") not in (None, "") and re.search(r"\d", str(c.get("value")))}
     from .visual_variety import diversify_queries
 
+    main = main_subject([s["text"] for s in scenes], title)
     if brain is None:
-        return diversify_queries(heuristic_plan(scenes, stat_claims))
+        return diversify_queries(heuristic_plan(scenes, stat_claims, main))
     from ..agents.brain import Task
 
-    user = json.dumps({"title": title, "pillar": pillar,
+    subject = ({"main_visual_subject": {"example_queries": list(TOPICS[main][1][:6]), "must_show": list(TOPIC_TAGS[main][:5])}}
+               if main is not None else {})
+    user = json.dumps({"title": title, "pillar": pillar, **subject,
                        "claims": [{"claim_id": k, "text": v["text"], "value": v.get("value"), "unit": v.get("unit")}
                                   for k, v in stat_claims.items()],
                        "scenes": [{"idx": s["idx"], "seconds": round(s["end"] - s["start"], 1), "narration": s["text"]}
                                   for s in scenes]}, ensure_ascii=False)
     try:
-        res, _usage = brain.ask(Task("dao_dien", SYSTEM, user, lambda raw: validate_llm_plan(raw, scenes, stat_claims),
+        res, _usage = brain.ask(Task("dao_dien", SYSTEM, user, lambda raw: validate_llm_plan(raw, scenes, stat_claims, main),
                                      None, query=title, story_id=story_id, max_tokens=9000))
         return diversify_queries(res)
     except Exception as e:  # noqa: BLE001 — hết ngân sách / lỗi mạng / sai schema: vẫn dựng được bằng từ điển
         log.info("Phòng Đạo diễn dùng từ điển thay Claude: %s", e)
-        return diversify_queries(heuristic_plan(scenes, stat_claims))
+        return diversify_queries(heuristic_plan(scenes, stat_claims, main))

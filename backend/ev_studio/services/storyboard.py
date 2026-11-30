@@ -183,8 +183,11 @@ def pick_background(idx: int, query: str | None, assets: list[dict], by_query: d
     def ok(a):
         return uses.get(a["id"], 0) < MAX_USES.get(a["media_type"], 1) and idx - last_seen.get(a["id"], -99) > NO_REPEAT_WINDOW
 
-    def rank(a):
-        return (a["id"] in similar_prev, uses.get(a["id"], 0), bool(a.get("recent")), a["media_type"] != "video")
+    from .visual_variety import relevance
+
+    def rank(a):  # đúng chủ đề cảnh trước, rồi ít dùng, chưa lên hình ở video cũ, video trước ảnh
+        return (a["id"] in similar_prev, -min(2, relevance(query, a.get("tags"))), uses.get(a["id"], 0), bool(a.get("recent")),
+                a["media_type"] != "video")
 
     cands = [by_id[i] for i in by_query.get(query or "", []) if i in by_id and ok(by_id[i])]
     cands = [a for a in cands if a["id"] not in similar_prev] or cands

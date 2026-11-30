@@ -61,7 +61,7 @@ Giữ nguyên: cấu hình và key đã nhập, **sổ cái ngân sách** (tiề
 
 **Truy cập:** khi mở trên chính máy chạy ứng dụng (127.0.0.1), bạn không cần mật khẩu. Khi truy cập từ máy khác, ứng dụng yêu cầu mật khẩu chủ kênh hoặc biên tập viên. Nếu ứng dụng nằm sau reverse proxy, các request có header proxy **không** được tin là truy cập cục bộ.
 
-**Dành cho lập trình viên:** `make test` chạy 266 test. `make demo` chạy toàn tuyến DEMO 10 phút. Docker: `docker compose up -d --build` (Postgres + Redis + worker VieNeu), rồi mở http://localhost:8010.
+**Dành cho lập trình viên:** `make test` chạy 269 test. `make demo` chạy toàn tuyến DEMO 10 phút. Docker: `docker compose up -d --build` (Postgres + Redis + worker VieNeu), rồi mở http://localhost:8010.
 
 ### Windows 11
 Nên dùng WSL2 (Ubuntu) với Docker Desktop. Cách native cũng chạy được với Python 3.12, FFmpeg (gyan.dev, có libass) và `pip install vieneu` (CPU/ONNX). GPU CUDA trên Windows cần cài `torch==2.8.0` cu128 trước, theo README của VieNeu.
@@ -119,6 +119,11 @@ Thiết lập → tab **Biên tập & thời lượng** → **Cách xử lý tin
 - **Cần quyền mới**: `youtube.force-ssl` (đổi trạng thái video). Bấm **Kết nối kênh YouTube** lại sau khi cập nhật.
 
 ⚠️ **Project Google Cloud chưa qua audit YouTube API**: video tải lên qua API bị YouTube khoá riêng tư; app sẽ báo "YouTube giữ video ở chế độ RIÊNG TƯ" và nhắn Telegram. Làm theo [`docs/youtube-api-audit.md`](docs/youtube-api-audit.md): bật GitHub Pages (trang chủ + chính sách quyền riêng tư có sẵn trong `docs/`), Publish app OAuth (hết phải kết nối lại mỗi 7 ngày), rồi nộp đơn audit.
+
+### 🎯 Hình ảnh đúng nội dung tin + chữ có hiệu ứng (30/11/2026)
+- **Chủ đề hình chính**: app đếm chủ đề lời đọc nói nhiều nhất (ô tô, xe máy điện, trạm sạc, pin, nhà máy…; tiêu đề tính gấp 3). Video nói nhiều về ô tô → cảnh lời đọc nói chung chung cũng dùng hình ô tô (12 kiểu cảnh: xe chạy phố, cao tốc, showroom, nội thất, đèn pha đêm, flycam…) thay vì hình chung chung; từ khoá thuộc chủ đề chính lấy 3 clip/từ khoá thay vì 2. Claude (Phòng Đạo diễn) được dặn ≥ 60% cảnh có chủ thể chính; từ khoá Claude chọn lạc đề so với lời đọc bị thay bằng từ khoá theo chủ đề. Tư liệu Pixabay/Pexels có tag không khớp từ khoá bị bỏ; cảnh thiếu tư liệu đúng từ khoá thì lấy tư liệu gần chủ đề nhất.
+- **Chữ trên màn hình có hiệu ứng** (`services/media/motion_text.py`): khung thẻ trượt vào giảm tốc mượt, từng dòng chữ trồi lên nối nhau, dấu "?" bật lên, **số liệu đếm từ 0 lên giá trị thật**, mọi chữ mờ dần khi hết cảnh; con số và tên riêng tô vàng; font tiêu đề Inter Display Black; chữ dài tự thu nhỏ (tối đa 3 dòng), không cắt mất chữ; câu chữ nhấn gọn, không bỏ lửng "…".
+- **Phụ đề karaoke** (Thiết lập → Dựng video & job → `subtitle_style`, mặc định `karaoke`): chữ đậm viền đen, từng từ chuyển trắng → vàng theo giọng đọc, hiện/ẩn mờ nhẹ, không còn chữ lẻ cuối câu thành phụ đề riêng. `classic` = hộp nền tối như cũ.
 
 ### 💾 Tự dọn dữ liệu video đã lên kênh (30/11/2026)
 Mỗi giờ app xoá file nặng của video đã tải lên YouTube (đọc lại thành công) quá **24 giờ**: MP4 1080p + bản xem trước + clip từng cảnh, âm thanh giọng đọc (cả đoạn trong kho đệm TTS chỉ video đó dùng), ảnh xem trước từng cảnh, tư liệu chép riêng. **Giữ** thumbnail (agent CTR vẫn đổi được), phụ đề, kịch bản, SEO, lịch sử trong DB. Video đã bỏ được dọn sau 3 ngày; kho đệm tư liệu / ảnh AI không dùng lại 14 ngày cũng bị xoá (mỗi lần dùng lại app đánh dấu lại). Trang **Phân tích & chi phí** có thẻ **💾 Bộ nhớ** (dung lượng, ổ đĩa còn trống, số video đã/chờ dọn) và nút **🧹 Dọn ngay**. Cài đặt ở Thiết lập → Dựng video & job (`cleanup_enabled`, `cleanup_after_hours`, `cleanup_rejected_days`, `cache_keep_days`). Muốn tải MP4 để đăng tay lên YouTube Studio thì tải trong 24 giờ đầu (`services/storage.py`).
@@ -256,7 +261,7 @@ prompts/pillars/P1|P2|P3.md       hồ sơ trụ cột
 prompts/reference/…               Mục IV nguyên văn (tham khảo văn phong)
 frontend/                         Next.js 15 + TypeScript (xuất tĩnh → backend/ev_studio/web_dist, backend phục vụ)
 migrations/                       Alembic
-tests/                            266 test
+tests/                            269 test
 run.py, start.bat, start.sh       chạy bằng một lệnh
 backend/ev_studio/runtime_config.py  cấu hình API lưu mã hoá trong DB
 backend/ev_studio/agents/            Ban Tài chính (budget, pricing) + bộ não phòng ban (brain, memory, teachers, learning, writer) + Ban Tăng trưởng (growth)

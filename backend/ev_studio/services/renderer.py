@@ -78,7 +78,21 @@ def render_layered_clip(bg: dict, overlay: Path | None, duration: float, out: Pa
         inp = ["-i", str(bg["path"])]
         vf = f"[0:v]{_zoompan(bg.get('motion') or 'zoom_in', frames, fps)},setsar=1{grade},format=yuv420p[bg]"
     cmd = ["ffmpeg", "-y", "-v", "error", *inp]
-    if overlay is not None:
+    from .media.motion_text import load_layers
+
+    layers = load_layers(overlay)
+    if layers:  # chữ có hiệu ứng: mỗi lớp một input, xếp chồng với chuyển động riêng
+        vf, last = vf, "bg"
+        for i, ly in enumerate(layers, start=1):
+            if ly.get("seq"):
+                cmd += ["-framerate", str(fps), "-start_number", "0", "-i", ly["seq"]]
+            else:
+                cmd += ["-loop", "1", "-framerate", str(fps), "-i", ly["path"]]
+            vf += ";" + _layer_filter(i, ly, duration, last)
+            last = f"v{i}"
+        vf += f";[{last}]format=yuv420p[v]"
+        outmap = "[v]"
+    elif overlay is not None:
         cmd += ["-loop", "1", "-framerate", str(fps), "-i", str(overlay)]
         vf += (f";[1:v]format=rgba,fade=t=in:st=0:d={FADE}:alpha=1[ov];"
                f"[bg][ov]overlay=x='if(lt(t,{FADE}),-70*(1-t/{FADE}),0)':y=0:shortest=0:format=auto,format=yuv420p[v]")
@@ -90,6 +104,35 @@ def render_layered_clip(bg: dict, overlay: Path | None, duration: float, out: Pa
                 "-c:v", "libx264", "-preset", "ultrafast", "-crf", "18", str(tmp)])
     os.replace(tmp, out)
     return out
+
+
+ANIM_D = 0.45  # giây: thời gian một hiệu ứng chữ chạy xong
+
+
+def _layer_filter(i: int, ly: dict, duration: float, base: str) -> str:
+    """Một lớp chữ: hiện dần + chuyển động giảm tốc (ease-out bậc 3) bắt đầu ở `delay`; mờ dần khi hết cảnh."""
+    d = float(ly.get("delay") or 0)
+    anim = ly.get("anim") or "static"
+    x0, y0 = int(ly.get("x") or 0), int(ly.get("y") or 0)
+    p = f"min(max((t-{d:.2f})/{ANIM_D},0),1)"
+    e = f"(1-pow(1-{p},3))"
+    x, y = f"{x0}", f"{y0}"
+    if anim == "slide":
+        x = f"{x0}-160*(1-{e})"
+    elif anim == "rise":
+        y = f"{y0}+38*(1-{e})"
+    elif anim == "pop":
+        y = f"{y0}+22*(1-{e})"
+    chain = f"[{i}:v]format=rgba"
+    if anim != "static":
+        if anim != "count":
+            chain += f",fade=t=in:st={d:.2f}:d={ANIM_D * 0.8:.2f}:alpha=1"
+        else:
+            chain += f",setpts=PTS+{d:.2f}/TB"  # số bắt đầu đếm sau `delay`
+        if duration > 2.2:
+            chain += f",fade=t=out:st={duration - 0.35:.2f}:d=0.3:alpha=1"
+    en = f":enable='gte(t,{d:.2f})'" if anim == "count" else ""
+    return f"{chain}[l{i}];[{base}][l{i}]overlay=x='{x}':y='{y}':format=auto:eof_action=repeat{en}[v{i}]"
 
 
 ASPECT = 16 / 9  # video YouTube luôn 16:9 (1920×1080)

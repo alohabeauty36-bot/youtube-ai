@@ -426,6 +426,7 @@ def media_job(session: Session, story: Story, p: Providers) -> dict:
             brain = getattr(p.get_writer(), "brain", None)
         except BlockedByCredentials:
             brain = None
+    main = shotplan.main_subject([x.text for x in scenes], sv.content["title_options"][sv.content["selected_title_index"]]["title"])
     plan = shotplan.plan_shots([{"idx": x.idx, "text": x.text, "start": x.start, "end": x.end} for x in scenes],
                                claims=verified, claim_map=sv.content.get("editorial_claim_map", []),
                                title=sv.content["title_options"][sv.content["selected_title_index"]]["title"],
@@ -480,12 +481,15 @@ def media_job(session: Session, story: Story, p: Providers) -> dict:
             if getattr(finder, "fill_only", False) and by_query.get(q):
                 continue  # nguồn ảnh phụ: chỉ tìm cho từ khoá chưa có video/ảnh (tiết kiệm lượt gọi API)
             want = 2 if finder.name.endswith("_video") else 1
+            if finder.name.endswith("_video") and main is not None and shotplan.on_topic(q, main):
+                want = 3  # chủ đề chính của video (vd. ô tô): lấy nhiều cảnh quay hơn
             try:  # lấy dư kết quả rồi bỏ tư liệu kênh đã dùng gần đây (kho ảnh luôn trả cùng nhóm kết quả đầu)
-                found = finder.search(q, want * 4 if recent else want)
+                found = finder.search(q, want * 4 if recent else want * 2)
             except RetryableError as e:  # hết lượt/mất mạng: giữ tư liệu đã có, phần còn lại dùng đồ họa
                 errors.append(f"{finder.name}: {e}")
                 log.warning("Tìm tư liệu '%s' qua %s dừng: %s", q, finder.name, e, extra={"evcs_story_id": story.id})
                 break
+            found = vv.keep_relevant(found, q)  # đúng chủ đề trước
             picked = vv.prefer_fresh(found, recent, want, len(by_query.get(q, [])))
             skipped_recent += len(found) - len(picked) if recent else 0
             for fa in picked:
@@ -511,7 +515,8 @@ def media_job(session: Session, story: Story, p: Providers) -> dict:
                 take(as_found_asset(g, q), q)
             ai_made, ai_notes = maker.made, maker.notes[:5]
             session.commit()  # lưu bộ đếm ảnh/ngày ngay
-    plan_doc = {"scenes": len(scenes), "plan": plan, "queries": queries, "assets_by_query": by_query, "errors": errors[:10],
+    plan_doc = {"scenes": len(scenes), "plan": plan, "queries": queries,
+                "main_subject": shotplan.TOPICS[main][1][0] if main is not None else None, "assets_by_query": by_query, "errors": errors[:10],
                 "planner": plan[0]["source"] if plan else None, "ai_images_made": ai_made, "ai_notes": ai_notes,
                 "recent_channel_assets": len(recent), "skipped_recent": skipped_recent}
     pp = _plan_path(story, sv)
@@ -566,7 +571,8 @@ def storyboard_job(session: Session, story: Story, p: Providers) -> dict:
         assets.append({"id": a.id, "path": a.local_path, "media_type": a.media_type, "duration": dur,
                        "illustration": a.is_illustration, "ai": a.is_ai_generated,
                        "credit": a.license.attribution_text if a.license else None,
-                       "key": vv.asset_key(a.source_url, a.local_path)})
+                       "key": vv.asset_key(a.source_url, a.local_path),
+                       "tags": " ".join([a.scene_description or "", *[q for q, ids in by_query.items() if a.id in ids]])})
     # chống lặp hình: đánh dấu tư liệu kênh đã dùng gần đây, bỏ tư liệu gần như trùng hình (dHash), ghi cặp giống nhau
     recent = vv.recent_channel_usage(session, story)
     hc = vv.HashCache(get_settings().artifacts_dir / "_dhash_cache.json")
@@ -778,7 +784,7 @@ def render_job(session: Session, story: Story, p: Providers) -> dict:
         clips.append(clip)
     cues = subtitles.build_cues(segs)
     srt = subtitles.write_srt(cues, d / "subtitles.vi.srt")
-    ass = subtitles.write_ass(cues, d / "subtitles.vi.ass")
+    ass = subtitles.write_ass(cues, d / "subtitles.vi.ass", style=s.subtitle_style)
     audio = Path(story_dir(story) / f"audio_v{sv.version}" / "narration.wav")
     music = _pick_music(story)
     (d / "music.json").write_text(json.dumps({"music": music, "volume_db": s.music_volume_db}, ensure_ascii=False), encoding="utf-8")

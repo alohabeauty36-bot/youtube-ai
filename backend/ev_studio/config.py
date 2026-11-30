@@ -204,6 +204,7 @@ class Settings(BaseSettings):
     # --- render ---
     render_preset: str = "veryfast"
     render_burn_subtitles: bool = True
+    subtitle_style: Literal["karaoke", "classic"] = "karaoke"  # karaoke: từng từ sáng vàng theo giọng đọc
     render_fps: int = 30
     font_path: Path = FONT_DIR / "DejaVuSans.ttf"  # đóng gói kèm → chạy được trên Windows/macOS/Linux
     font_bold_path: Path = FONT_DIR / "DejaVuSans-Bold.ttf"

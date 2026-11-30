@@ -24,7 +24,8 @@ CMAP = [{"claim_id": "c1", "relevant_script_excerpt": "Theo V-Green, mạng lư�
 def test_heuristic_plan_topics_variety_and_stat_only_from_claims():
     plan = shotplan.plan_shots(SCENES, claims=CLAIMS, claim_map=CMAP, title="t", pillar="P3")
     by = {p["idx"]: p for p in plan}
-    assert by[1]["query_en"] == "electric car charging station"
+    assert by[1]["query_en"] in shotplan.TOPICS[0][1]  # trạm sạc
+    assert by[0]["query_en"] in shotplan.TOPICS[0][1]  # cảnh không nhắc chủ đề → chủ đề chính của video (trạm sạc)
     assert by[2]["query_en"] == "calculator money saving"
     assert by[3]["kind"] == "stat" and by[3]["claim_id"] == "c1"
     assert by[4]["kind"] == "question"

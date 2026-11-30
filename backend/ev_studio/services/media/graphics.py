@@ -245,120 +245,169 @@ def _bottom_scrim(img: Image.Image, strength: int = 150):
     img.alpha_composite(scrim, (0, H - 420))
 
 
+def _chrome(lay, brand: str, demo: bool, dim: int = 0, scrim: int = 150, title_shade: bool = False) -> None:
+    """Lớp tĩnh: nền tối (tuỳ cảnh), dải tối đáy cho phụ đề, logo kênh."""
+    img, d = lay.canvas()
+    if dim:
+        img.alpha_composite(Image.new("RGBA", (W, H), (0, 0, 0, dim)))
+    if title_shade:
+        shade = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        sd = ImageDraw.Draw(shade)
+        for x in range(W):  # tối dần từ trái sang phải để chữ nổi
+            sd.line([(x, 0), (x, H)], fill=(4, 10, 20, int(225 * max(0.0, 1 - x / (W * 0.85)))))
+        img.alpha_composite(shade)
+    _bottom_scrim(img, scrim)
+    _brand(ImageDraw.Draw(img, "RGBA"), brand, demo)
+    lay.add(img, "static")
+
+
+def _lines_rise(lay, lines: list[str], f, x_of, y0: int, step: int, hl_text: str, start: float = 0.2, gap: float = 0.12,
+                fill=FG) -> int:
+    """Mỗi dòng một lớp, trồi lên lần lượt; từ quan trọng tô vàng. Trả y sau dòng cuối."""
+    from .motion_text import draw_rich, highlight_words
+
+    words = hl_text.split()
+    hl = {words[i].strip(",.!?:;…\"“”").lower() for i in highlight_words(hl_text)}
+    y = y0
+    for i, ln in enumerate(lines):
+        img, d = lay.canvas()
+        draw_rich(d, (x_of(d, ln, f), y), ln, f, hl, fill=fill)
+        lay.add(img, "rise", start + gap * i)
+        y += step
+    return y
+
+
 def overlay_clean(path: Path, brand: str, demo: bool = False) -> Path:
-    img, d = _rgba()
-    _bottom_scrim(img)
-    _brand(d, brand, demo)
-    return _save_rgba(img, path)
+    from .motion_text import Layers
+
+    lay = Layers(path)
+    _chrome(lay, brand, demo)
+    return lay.save()
 
 
 def overlay_keypoint(path: Path, text: str, kicker: str, brand: str, demo: bool = False) -> Path:
-    img, d = _rgba()
-    _bottom_scrim(img)
-    f = font(64, True)
-    lines = wrap(d, text, f, 1080)[:2]
-    h = 58 + len(lines) * 80 + 30
-    d.rounded_rectangle([60, 120, 60 + 1180, 120 + h], 16, fill=(8, 14, 24, 205))
-    d.rectangle([60, 120, 72, 120 + h], fill=ACCENT + (255,))
+    """Thẻ chữ nhấn góc trên trái: khung trượt vào, từng dòng trồi lên, từ quan trọng tô vàng."""
+    from .motion_text import Layers, display_font, wrap as mwrap
+
+    lay = Layers(path)
+    _chrome(lay, brand, demo)
+    _, d0 = lay.canvas()
+    for size in (66, 56, 48):  # chữ dài thì thu nhỏ — không cắt mất chữ
+        f = display_font(size)
+        lines = mwrap(d0, text, f, 1100)
+        if len(lines) <= 2 or size == 48:
+            break
+    lines = lines[:3]
+    wmax = max(d0.textlength(ln, font=f) for ln in lines) if lines else 400
+    step = int(f.size * 1.27)
+    h = 64 + len(lines) * step + 28
+    card, d = lay.canvas()
+    d.rounded_rectangle([60, 120, 60 + int(wmax) + 110, 120 + h], 18, fill=(8, 14, 24, 215))
+    d.rounded_rectangle([60, 120, 74, 120 + h], 7, fill=ACCENT + (255,))
     if kicker:
-        d.text((100, 136), kicker.upper(), font=font(30, True), fill=ACCENT)
-    y = 186
-    for ln in lines:
-        _shadow_text(d, (100, y), ln, f)
-        y += 80
-    _brand(d, brand, demo)
-    return _save_rgba(img, path)
+        d.text((104, 136), kicker.upper(), font=font(30, True), fill=ACCENT)
+    lay.add(card, "slide", 0.0)
+    _lines_rise(lay, lines, f, lambda d, ln, f: 104, 182, step, text)
+    return lay.save()
 
 
 def overlay_question(path: Path, question: str, brand: str, demo: bool = False) -> Path:
-    img, d = _rgba()
-    img.alpha_composite(Image.new("RGBA", (W, H), (0, 0, 0, 110)))
-    _bottom_scrim(img)
-    d = ImageDraw.Draw(img, "RGBA")
-    _shadow_text(d, (110, 150), "?", font(220, True), fill=WARN)
-    f = font(72, True)
-    y = 200
-    for ln in wrap(d, question, f, W - 520)[:4]:
-        _shadow_text(d, (330, y), ln, f)
-        y += 92
-    _brand(d, brand, demo)
-    return _save_rgba(img, path)
+    from .motion_text import Layers, display_font, wrap as mwrap
+
+    lay = Layers(path)
+    _chrome(lay, brand, demo, dim=110)
+    q, d = lay.canvas()
+    _shadow_text(d, (110, 150), "?", display_font(230), fill=WARN)
+    lay.add(q, "pop", 0.0)
+    f = display_font(70)
+    _, d0 = lay.canvas()
+    _lines_rise(lay, mwrap(d0, question, f, W - 520)[:4], f, lambda d, ln, f: 330, 200, 92, question, start=0.25)
+    return lay.save()
 
 
 def overlay_fact(path: Path, fact: str, source: str, claim_id: str, brand: str, demo: bool = False) -> Path:
-    img, d = _rgba()
-    img.alpha_composite(Image.new("RGBA", (W, H), (0, 0, 0, 90)))
-    _bottom_scrim(img)
-    d = ImageDraw.Draw(img, "RGBA")
+    from .motion_text import Layers
+
+    lay = Layers(path)
+    _chrome(lay, brand, demo, dim=90)
     f = font(58, True)
-    lines = wrap(d, fact, f, W - 420)[:5]
+    _, d0 = lay.canvas()
+    lines = wrap(d0, fact, f, W - 420)[:5]
     top, h = 150, 110 + len(lines) * 74 + 90
+    card, d = lay.canvas()
     d.rounded_rectangle([150, top, W - 150, top + h], 26, fill=(10, 22, 38, 225), outline=ACCENT2 + (255,), width=4)
-    d.text((200, top + 34), "DỮ KIỆN ĐÃ XÁC MINH", font=font(30, True), fill=ACCENT2)
-    y = top + 92
-    for ln in lines:
-        d.text((200, y), ln, font=f, fill=FG)
-        y += 74
-    d.text((200, y + 18), f"Nguồn: {source}  [{claim_id}]"[:110], font=font(32), fill=MUTED)
-    _brand(d, brand, demo)
-    return _save_rgba(img, path)
+    d.text((200, top + 34), "DỮ KIỆN", font=font(30, True), fill=ACCENT2)
+    lay.add(card, "slide", 0.0)
+    y = _lines_rise(lay, lines, f, lambda d, ln, f: 200, top + 92, 74, fact)
+    src, d = lay.canvas()
+    d.text((200, y + 18), f"Nguồn: {source}"[:110], font=font(32), fill=MUTED)
+    lay.add(src, "fade", 0.25 + 0.12 * len(lines))
+    return lay.save()
 
 
 def overlay_stat(path: Path, value: str, unit: str, label: str, source: str, brand: str, demo: bool = False) -> Path:
-    img, d = _rgba()
-    img.alpha_composite(Image.new("RGBA", (W, H), (0, 0, 0, 120)))
-    _bottom_scrim(img)
-    d = ImageDraw.Draw(img, "RGBA")
-    big = font(230, True)
-    vw = d.textlength(value, font=big)
-    uf = font(80, True)
-    uw = d.textlength(unit, font=uf) if unit else 0
+    """Số liệu lớn ở giữa: số ĐẾM LÊN từ 0 tới giá trị thật, đơn vị + nhãn trồi lên, nguồn hiện dần."""
+    from .motion_text import Layers, count_values, display_font, wrap as mwrap
+
+    lay = Layers(path)
+    _chrome(lay, brand, demo, dim=120)
+    big = display_font(220)
+    uf = display_font(80)
+    _, d0 = lay.canvas()
+    vw = d0.textlength(value, font=big)
+    uw = d0.textlength(unit, font=uf) if unit else 0
     x = (W - vw - (uw + 30 if unit else 0)) / 2
-    _shadow_text(d, (x, 150), value, big, fill=ACCENT, off=5)
+    fps = get_settings().render_fps
+    frames = []
+    for v in count_values(value, max(2, int(0.8 * fps))):
+        img, d = lay.canvas()
+        w = d.textlength(v, font=big)
+        _shadow_text(d, (x + vw - w, 150), v, big, fill=ACCENT, off=6)  # canh phải theo số cuối → chữ số không nhảy
+        frames.append(img)
+    if len(frames) > 1:
+        lay.add_count(frames, 0.05)
+    else:
+        lay.add(frames[0], "pop", 0.0)
     if unit:
+        u, d = lay.canvas()
         _shadow_text(d, (x + vw + 30, 290), unit, uf)
+        lay.add(u, "rise", 0.35)
     f = font(50, True)
-    y = 450
-    for ln in wrap(d, label, f, W - 500)[:3]:
-        lw = d.textlength(ln, font=f)
-        _shadow_text(d, ((W - lw) / 2, y), ln, f)
-        y += 66
-    src = f"Nguồn: {source}"[:100]
-    sw = d.textlength(src, font=font(32))
-    d.text(((W - sw) / 2, y + 16), src, font=font(32), fill=MUTED)
-    _brand(d, brand, demo)
-    return _save_rgba(img, path)
+    lines = mwrap(d0, label, f, W - 500)[:3]
+    y = _lines_rise(lay, lines, f, lambda d, ln, f: (W - d.textlength(ln, font=f)) / 2, 450, 66, label, start=0.5)
+    src, d = lay.canvas()
+    st = f"Nguồn: {source}"[:100]
+    d.text(((W - d.textlength(st, font=font(32))) / 2, y + 16), st, font=font(32), fill=MUTED)
+    lay.add(src, "fade", 0.7 + 0.12 * len(lines))
+    return lay.save()
 
 
 def overlay_title(path: Path, title: str, subtitle: str, kicker: str, brand: str, demo: bool = False) -> Path:
-    img, d = _rgba()
-    shade = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    sd = ImageDraw.Draw(shade)
-    for x in range(W):  # tối dần từ trái sang phải để chữ nổi
-        sd.line([(x, 0), (x, H)], fill=(4, 10, 20, int(225 * max(0.0, 1 - x / (W * 0.85)))))
-    img.alpha_composite(shade)
-    _bottom_scrim(img)
-    d = ImageDraw.Draw(img, "RGBA")
-    d.rectangle([90, 150, 104, 210], fill=ACCENT + (255,))
+    """Cảnh mở đầu: tiêu đề cỡ lớn, từng dòng trồi lên, từ quan trọng tô vàng."""
+    from .motion_text import Layers, display_font, wrap as mwrap
+
+    lay = Layers(path)
+    _chrome(lay, brand, demo, title_shade=True)
+    k, d = lay.canvas()
+    d.rounded_rectangle([90, 150, 104, 210], 5, fill=ACCENT + (255,))
     d.text((130, 156), kicker.upper(), font=font(40, True), fill=ACCENT)
-    # mọi chữ nằm trên y ≈ 700 để không đè phụ đề (y ≈ 760–900)
-    f = font(80, True)
-    lines = wrap(d, title, f, 1250)
-    if len(lines) > 4:
-        f = font(66, True)
-        lines = wrap(d, title, f, 1250)
+    lay.add(k, "slide", 0.0)
+    # mọi chữ nằm trên y ≈ 700 để không đè phụ đề
+    _, d0 = lay.canvas()
+    for size in (84, 70, 60):
+        f = display_font(size)
+        lines = mwrap(d0, title, f, 1250)
+        if len(lines) <= 3 or size == 60:
+            break
     lines = lines[:4]
-    step = int(f.size * 1.2)
-    y = 250
-    for ln in lines:
-        _shadow_text(d, (90, y), ln, f, off=4)
-        y += step
+    y = _lines_rise(lay, lines, f, lambda d, ln, f: 90, 250, int(f.size * 1.18), title, start=0.15, gap=0.14)
     if subtitle and y < 620:
+        sub, d = lay.canvas()
         for ln in wrap(d, subtitle, font(38), 1150)[: (1 if y > 540 else 2)]:
             d.text((90, y + 20), ln, font=font(38), fill=(220, 228, 238))
             y += 50
-    _brand(d, brand, demo)
-    return _save_rgba(img, path)
+        lay.add(sub, "fade", 0.2 + 0.14 * len(lines))
+    return lay.save()
 
 
 def backdrop(path: Path, idx: int, label: str = "") -> Path:
@@ -407,7 +456,9 @@ def compose_preview(path: Path, base: Path, overlay: Path | None) -> Path:
 
 def add_source(overlay: Path, text: str) -> Path:
     """Nhãn nguồn góc trên trái ("THEO VNEXPRESS") khi lời đọc đang dẫn báo — người xem thấy thông tin có xuất xứ."""
-    img = Image.open(overlay).convert("RGBA")
+    from .motion_text import append_static
+
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(img, "RGBA")
     f = font(28, True)
     t = text.upper()[:48]
@@ -415,15 +466,19 @@ def add_source(overlay: Path, text: str) -> Path:
     d.rounded_rectangle([48, 44, 48 + tw + 60, 98], 12, fill=(0, 0, 0, 150))
     d.rectangle([48, 44, 58, 98], fill=ACCENT2 + (255,))
     d.text((76, 53), t, font=f, fill=FG)
-    return _save_rgba(img, overlay)
+    append_static(overlay, img)
+    return overlay
 
 
 def add_tag(overlay: Path, text: str) -> Path:
     """Nhãn nhỏ dưới logo kênh (góc trên phải): 'Ảnh minh họa AI' / 'Ảnh minh họa' — không bị Ken Burns cắt mất."""
-    img = Image.open(overlay).convert("RGBA")
+    from .motion_text import append_static
+
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(img, "RGBA")
     f = font(24, True)
     tw = d.textlength(text, font=f)
     d.rounded_rectangle([W - tw - 76, 110, W - 48, 148], 8, fill=(0, 0, 0, 140))
     d.text((W - tw - 62, 115), text, font=f, fill=WARN)
-    return _save_rgba(img, overlay)
+    append_static(overlay, img)
+    return overlay
