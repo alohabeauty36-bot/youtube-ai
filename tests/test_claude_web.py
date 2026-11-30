@@ -151,3 +151,66 @@ def clone_news(s, suffix: str):
                     news_item_id=n.id))
     s.flush()
     return n
+
+
+def _age(story_ids):
+    with SessionLocal() as s:  # không tính vào hạn mức video/ngày của các test Autopilot khác
+        s.execute(Story.__table__.update().where(Story.id.in_(story_ids)).values(created_at=now() - timedelta(days=3)))
+        s.execute(WebScriptRequest.__table__.update().where(WebScriptRequest.story_id.in_(story_ids),
+                                                            WebScriptRequest.status == "waiting").values(status="cancelled"))
+        s.commit()
+
+
+def test_own_topic_to_prompt_to_video(seeded, monkeypatch, tmp_path):
+    """Chủ kênh nhập chủ đề → app tìm tư liệu + soạn prompt → dán bài → làm video tiếp (07:05 30/11/2026)."""
+    from fastapi.testclient import TestClient
+
+    from ev_studio.api.main import app
+    from ev_studio.services import topic_video
+    from ev_studio.workers import executor
+    from ev_studio.workers.jobs import run_pipeline
+
+    monkeypatch.setattr(wc, "on", lambda story=None, settings=None: True)
+    monkeypatch.setattr(topic_video, "start", lambda rid, tg=None: topic_video.prepare(rid, tg=tg) and "done")
+    monkeypatch.setattr(executor, "submit_pipeline", lambda sid, actor="system", stop_at=None: "queued")
+    c = TestClient(app)
+    r = c.post("/api/claude-web/topic", json={"topic": "Có nên mua xe điện cũ năm 2027?", "pillar": "P1",
+                                               "notes": "Pin xe cũ còn khoảng 85% dung lượng sau 5 năm. https://example.com/bai-pin"})
+    assert r.status_code == 200, r.text
+    rid, sid = r.json()["id"], r.json()["story_id"]
+    try:
+        lst = c.get("/api/claude-web").json()
+        w = next(x for x in lst["waiting"] if x["id"] == rid)
+        assert w["own_topic"] and "Có nên mua xe điện cũ" in w["prompt"] and "TƯ LIỆU THAM KHẢO" in w["prompt"]
+        assert "85%" in w["prompt"] and "LUẬN ĐIỂM CÁ NHÂN" in w["prompt"]
+        with SessionLocal() as s:
+            st = s.get(Story, sid)
+            assert st.mode == "AUTOPILOT_PRIVATE" and st.pillar == "P1" and topic_video.is_topic(st.news_item)
+            assert st.news_item.status == "manual" and any(x["url"] == "https://example.com/bai-pin" for x in st.news_item.supporting_sources)
+        out = {"title_options": [{"title": "Xe điện cũ năm 2027: Có nên mua?", "strategy": "question"}],
+               "spoken_script": "\n\n".join([SCRIPT] * 4), "selected_title_index": 0}
+        ok = c.post(f"/api/claude-web/{rid}/answer", json={"text": "```json\n" + json.dumps(out, ensure_ascii=False) + "\n```"})
+        assert ok.status_code == 200 and ok.json()["ok"], ok.text
+        # bài quá dài so với khung thời lượng (test: 120–200 giây) → app đọc thử rồi soạn prompt "viết ngắn hơn", chờ dán lại
+        res = run_pipeline(sid, Providers(telegram=DemoTelegramClient(outbox=tmp_path / "t.jsonl")), stop_at="TTS_DONE")
+        assert res["state"] == "SCRIPT_DRAFT" and "viết lại" in res["waiting_for"], res
+        with SessionLocal() as s:
+            again = s.get(WebScriptRequest, res["web_request_id"])
+            assert again.reason == "duration" and again.actual_audio_seconds > 200 and "LẦN VIẾT LẠI" in wc.prompt_text(again)
+            assert "DÀI hơn" in wc.prompt_text(again)
+        # Telegram: /chude tạo chủ đề, bot gửi lại prompt
+        tg = DemoTelegramClient(outbox=tmp_path / "tg.jsonl")
+        with SessionLocal() as s:
+            bad = wc.handle_message(s, {"chat": {"id": "DEMO_CHAT"}, "text": "/chude"}, tg)
+            assert not bad["ok"]
+            got = wc.handle_message(s, {"chat": {"id": "DEMO_CHAT"}, "text": "/chude Xe điện mini có hợp đô thị? | đi ngắn"}, tg)
+            req2 = s.get(WebScriptRequest, got["request_id"])
+            assert req2.status == "waiting" and req2.via == "telegram"
+            sid2 = req2.story_id
+        c.post(f"/api/claude-web/{got['request_id']}/cancel")
+        with SessionLocal() as s:
+            assert s.get(Story, sid2).state == "REJECTED"
+        texts = (tmp_path / "tg.jsonl").read_text(encoding="utf-8")
+        assert "Đang tìm tư liệu" in texts
+    finally:
+        _age([sid] + ([sid2] if "sid2" in locals() else []))

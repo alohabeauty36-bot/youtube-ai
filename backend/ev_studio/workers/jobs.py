@@ -170,6 +170,9 @@ def research_job(session: Session, story: Story, p: Providers) -> dict:
                     "effective_to": news.effective_to.isoformat() if news.effective_to else None},
            "sources": sources, "claims": usable, "recent_topics": recent, "pillar": story.pillar, "story_id": story.id}
     known = {s["source_id"] for s in sources}
+    from ..services import topic_video
+
+    own_topic = topic_video.is_topic(news)
     try:
         w = p.get_writer()
         llm, usage = w.research_pack(ctx)
@@ -179,7 +182,7 @@ def research_job(session: Session, story: Story, p: Providers) -> dict:
         from ..agents.budget import BudgetExceeded
         from ..services import web_claude
 
-        if (isinstance(e, GateBlocked) and not isinstance(e, BudgetExceeded)) or not web_claude.on(story):
+        if (isinstance(e, GateBlocked) and not isinstance(e, BudgetExceeded)) or not (web_claude.on(story) or own_topic):
             raise
         # Viết bằng Claude web mà chưa có API key / hết ngân sách API: gói nghiên cứu cơ bản từ tin + claim (không gọi AI);
         # Claude trên web tự phân tích từ dữ liệu trong prompt
@@ -189,6 +192,9 @@ def research_job(session: Session, story: Story, p: Providers) -> dict:
         llm["source_ids"] = [x for x in llm.get("source_ids", []) if x in known] or sorted(known)[:1]
         model, is_demo = "basic-no-ai", False
     unknown = set(llm.get("source_ids", [])) - known
+    if unknown and own_topic:  # chủ đề tự nhập có thể không có nguồn: bỏ mã nguồn lạ thay vì dừng
+        llm["source_ids"] = [x for x in llm.get("source_ids", []) if x in known]
+        unknown = set()
     if unknown:
         raise RetryableError(f"ResearchPack nhắc source_id không tồn tại: {sorted(unknown)}")
     if llm.get("blocking_issues"):
@@ -303,7 +309,7 @@ def save_script_version(session: Session, story: Story, out: dict, *, created_by
 
     rules_report = None
     if out.get("spoken_script") and content_rules.on():  # 4 quy tắc kênh: tự bỏ câu vi phạm, không chặn
-        corpus = [news.title, news.raw_excerpt, story.topic, json.dumps(rp.content, ensure_ascii=False)]
+        corpus = [news.title, news.raw_excerpt, story.topic, story.editorial_notes or "", json.dumps(rp.content, ensure_ascii=False)]
         corpus += [x.get("text") or "" for x in (news.supporting_sources or [])]
         corpus += [f"{c.text} {c.value or ''} {c.unit or ''}" for c in story_claims(session, story)]
         out, rules_report = content_rules.enforce(out, corpus)

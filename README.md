@@ -61,7 +61,7 @@ Giữ nguyên: cấu hình và key đã nhập, **sổ cái ngân sách** (tiề
 
 **Truy cập:** khi mở trên chính máy chạy ứng dụng (127.0.0.1), bạn không cần mật khẩu. Khi truy cập từ máy khác, ứng dụng yêu cầu mật khẩu chủ kênh hoặc biên tập viên. Nếu ứng dụng nằm sau reverse proxy, các request có header proxy **không** được tin là truy cập cục bộ.
 
-**Dành cho lập trình viên:** `make test` chạy 259 test. `make demo` chạy toàn tuyến DEMO 10 phút. Docker: `docker compose up -d --build` (Postgres + Redis + worker VieNeu), rồi mở http://localhost:8010.
+**Dành cho lập trình viên:** `make test` chạy 260 test. `make demo` chạy toàn tuyến DEMO 10 phút. Docker: `docker compose up -d --build` (Postgres + Redis + worker VieNeu), rồi mở http://localhost:8010.
 
 ### Windows 11
 Nên dùng WSL2 (Ubuntu) với Docker Desktop. Cách native cũng chạy được với Python 3.12, FFmpeg (gyan.dev, có libass) và `pip install vieneu` (CPU/ONNX). GPU CUDA trên Windows cần cài `torch==2.8.0` cu128 trước, theo README của VieNeu.
@@ -124,6 +124,7 @@ Thiết lập → tab **Biên tập & thời lượng** → **Cách xử lý tin
 Thiết lập → tab Claude → **Ai viết kịch bản** = `claude_web` (mặc định) hoặc `api`.
 - Đến bước viết kịch bản, app soạn **prompt đầy đủ** (hướng dẫn Biên kịch, tin, nguồn, claim, yêu cầu tít giật, số từ cần viết) và đưa lên trang **✍️ Claude web** của app (nút *Sao chép prompt*, *Mở claude.ai*, *Tải file .txt*) và gửi qua **Telegram** (file `claude_web_prompt_….txt` + hướng dẫn; trên điện thoại có thể đính kèm thẳng file này vào app Claude).
 - Bạn dán prompt vào claude.ai (gói Free/Pro trên web), bấm Copy câu trả lời rồi: dán vào ô trên trang Claude web → **Gửi bài & làm video**; hoặc dán cho bot Telegram (bài dài Telegram tự chia nhiều tin — app ghép lại, JSON đủ thì tự nhận; bài chữ thường gửi `/xong`; gửi file .txt cũng được; `/bai` xem video đang chờ, `/huy` dán lại từ đầu, nút *📥 Dán bài cho video này* chọn video nhận bài).
+- **Làm video từ chủ đề của bạn**: ở đầu trang Claude web, nhập chủ đề (+ ghi chú: góc nhìn, dữ kiện, số liệu, link — tuỳ chọn), chọn nhóm P1/P2/P3 hoặc tự chọn, bấm **Tạo prompt**; hoặc gửi bot Telegram `/chude <chủ đề> | <ghi chú>`. App tìm tư liệu web miễn phí (Wikipedia, SearXNG/Brave nếu có, tin đã quét gần giống) và soạn prompt trong khoảng 1–3 phút (prompt có mục "TƯ LIỆU THAM KHẢO"), rồi chờ bạn dán bài như trên. Video tạo từ chủ đề luôn viết bằng Claude web, tải lên RIÊNG TƯ như video Autopilot và tính vào chỉ tiêu video/ngày. Số liệu trong bài chỉ được lấy từ ghi chú của bạn và tư liệu tìm được.
 - App đọc câu trả lời (JSON đúng schema, hoặc bài chữ thường → tự lấy dòng "Tiêu đề:", thiếu thì tự đặt), làm sạch lời đọc, chấm điểm tiêu đề, lưu kịch bản, coi như bạn đã duyệt, rồi tự chạy tiếp giọng đọc → hình ảnh → dựng → tải RIÊNG TƯ. Audio lệch khung 10–12 phút → app soạn prompt "viết dài/ngắn hơn" mới và chờ bạn dán lại.
 - Chưa có Anthropic API key hoặc hết ngân sách API: bước Nghiên cứu dùng gói cơ bản từ tin + claim (không gọi AI), Claude trên web tự phân tích.
 - App **không** tự điều khiển claude.ai: điều khoản Anthropic cấm truy cập claude.ai bằng bot/script (trừ khi dùng API key), làm vậy tài khoản có thể bị khoá.
@@ -248,7 +249,7 @@ prompts/pillars/P1|P2|P3.md       hồ sơ trụ cột
 prompts/reference/…               Mục IV nguyên văn (tham khảo văn phong)
 frontend/                         Next.js 15 + TypeScript (xuất tĩnh → backend/ev_studio/web_dist, backend phục vụ)
 migrations/                       Alembic
-tests/                            259 test
+tests/                            260 test
 run.py, start.bat, start.sh       chạy bằng một lệnh
 backend/ev_studio/runtime_config.py  cấu hình API lưu mã hoá trong DB
 backend/ev_studio/agents/            Ban Tài chính (budget, pricing) + bộ não phòng ban (brain, memory, teachers, learning, writer) + Ban Tăng trưởng (growth)

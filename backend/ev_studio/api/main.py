@@ -744,11 +744,48 @@ def claude_web_list(db: Session = Depends(get_db), actor: Actor = Depends(curren
     from ..services import web_claude as wc
 
     s = get_settings()
-    done = list(db.scalars(select(WebScriptRequest).where(WebScriptRequest.status != "waiting")
+    done = list(db.scalars(select(WebScriptRequest).where(WebScriptRequest.status.in_(["done", "cancelled"]))
                            .order_by(WebScriptRequest.created_at.desc()).limit(20)))
+    preparing = list(db.scalars(select(WebScriptRequest).where(WebScriptRequest.status.in_(["preparing", "failed"]))
+                                .order_by(WebScriptRequest.created_at.desc()).limit(20)))
     return {"enabled": wc.on(), "mode": s.script_writer, "is_demo": s.is_demo, "telegram": bool(s.telegram_bot_token and s.allowed_chat_ids),
             "claude_url": wc.CLAUDE_URL, "waiting": [wc.ser(db, r, with_prompt=True) for r in wc.waiting(db)],
-            "recent": [wc.ser(db, r) for r in done]}
+            "recent": [wc.ser(db, r) for r in done], "preparing": [wc.ser(db, r) for r in preparing]}
+
+
+class TopicIn(BaseModel):
+    topic: str = Field(..., min_length=4, max_length=400)
+    notes: str = Field("", max_length=8000)
+    pillar: Literal["auto", "P1", "P2", "P3"] = "auto"
+    web_research: bool = True
+
+
+@app.post("/api/claude-web/topic")
+def claude_web_topic(body: TopicIn, db: Session = Depends(get_db), actor: Actor = Depends(current_actor)):
+    """Chủ kênh nhập chủ đề → app tìm tư liệu, soạn prompt Claude web (chạy nền ~1–3 phút) → chờ dán bài → làm video."""
+    from ..services import topic_video, web_claude as wc
+
+    try:
+        req = topic_video.create(db, body.topic, notes=body.notes, pillar=None if body.pillar == "auto" else body.pillar,
+                                 web_research=body.web_research, actor=actor.name, via="web")
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+    topic_video.start(req.id)
+    return wc.ser(db, req)
+
+
+@app.post("/api/claude-web/{rid}/retry")
+def claude_web_retry(rid: str, db: Session = Depends(get_db), actor: Actor = Depends(current_actor)):
+    """Soạn lại prompt cho chủ đề tự nhập bị lỗi (vd. mất mạng khi tìm tư liệu)."""
+    from ..models import WebScriptRequest
+    from ..services import topic_video
+
+    req = db.get(WebScriptRequest, rid)
+    if req is None or req.status not in ("preparing", "failed"):
+        raise HTTPException(404, "Không có yêu cầu cần soạn lại")
+    req.status, req.error = "preparing", None
+    db.commit()
+    return {"queued": topic_video.start(req.id)}
 
 
 class ClaudeWebAnswerIn(BaseModel):
@@ -777,11 +814,22 @@ def claude_web_cancel(rid: str, db: Session = Depends(get_db), actor: Actor = De
     from ..services import web_claude as wc
 
     req = db.get(WebScriptRequest, rid)
-    if req is None or req.status != "waiting":
+    if req is None or req.status not in ("waiting", "failed", "preparing"):
         raise HTTPException(404, "Không có yêu cầu đang chờ")
     wc.cancel(db, req, actor.name)
     st = db.get(Story, req.story_id)
     st.blockers = [b for b in (st.blockers or []) if not b.startswith(wc.WAIT_NOTE)]
+    from ..services.topic_video import is_topic
+
+    if is_topic(st.news_item):  # chủ đề tự nhập: huỷ = bỏ luôn video này
+        from ..state_machine import InvalidTransition
+        from ..workers.orchestrator import transition
+
+        try:
+            transition(db, st, S.REJECTED, actor.name, "Chủ kênh huỷ chủ đề tự nhập")
+        except InvalidTransition:  # video chưa dựng gì (đang ở bước kịch bản): bỏ thẳng, không tính vào chỉ tiêu ngày
+            st.state, st.resume_state = S.REJECTED.value, None
+            audit(db, actor.name, "story.dismissed", "story", st.id, note="Huỷ chủ đề tự nhập")
     db.commit()
     return {"ok": True}
 

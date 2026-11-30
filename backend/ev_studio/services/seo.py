@@ -39,13 +39,15 @@ def build_description(*, main_angle: str, summary_line: str, chapters: list[dict
         lines.append("Mục lục:")
         lines += [f"{fmt_ts(c['t'])} {c['title']}" for c in chapters]
         lines.append("")
-    lines.append("Nguồn tham khảo chính:")
+    if sources:
+        lines.append("Nguồn tham khảo chính:")
     for s in sources:
         pub = _fmt_date(s.get("published_at"))
         lines.append(f"- {s['publisher']} ({pub}): {s['url']} — truy cập {access}")
     lines.append("")
     if personal:
-        lines.append("Video thể hiện góc nhìn, quan điểm cá nhân của kênh dựa trên thông tin báo chí đã đăng (nguồn ở trên).")
+        lines.append("Video thể hiện góc nhìn, quan điểm cá nhân của kênh" + (" dựa trên thông tin báo chí đã đăng (nguồn ở trên)."
+                                                                             if sources else "."))
     elif analysis:
         lines.append("Video phân tích, bình luận dựa trên thông tin các báo đã đăng (ghi ở phần nguồn); một số thông tin "
                      "chưa được nguồn thứ hai xác nhận và có thể thay đổi.")

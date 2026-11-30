@@ -37,9 +37,14 @@ WAIT_NOTE = "⏳ Chờ bài từ Claude web"
 def on(story: Story | None = None, settings=None) -> bool:
     """Chế độ Claude web đang bật cho video này? Chế độ DEMO (giả lập/test) luôn dùng bộ viết DEMO."""
     s = settings or get_settings()
-    if getattr(s, "script_writer", "api") != "claude_web" or s.is_demo:
+    if s.is_demo or (story is not None and story.is_demo):
         return False
-    return not (story is not None and story.is_demo)
+    if story is not None:  # video từ chủ đề chủ kênh tự nhập: luôn viết bằng Claude web
+        from .topic_video import is_topic
+
+        if is_topic(story.news_item):
+            return True
+    return getattr(s, "script_writer", "api") == "claude_web"
 
 
 def pending(session: Session, story: Story) -> WebScriptRequest | None:
@@ -81,7 +86,17 @@ def build_prompt(ctx: dict, story: Story) -> tuple[str, int]:
                 + ("bổ sung phân tích, bối cảnh, phản biện — không độn câu lặp." if a < mins else "cắt bớt ý lặp, giữ kết luận."))
     head = (f"Bạn hãy làm đúng theo HƯỚNG DẪN và DỮ LIỆU dưới đây để viết kịch bản lời đọc cho một video YouTube tiếng Việt.\n"
             f"(Prompt do app EV Creator Studio soạn cho video: «{story.topic}» — mã {story.id[:8]})")
-    tail = f"""
+    from .topic_video import source_text
+
+    material = source_text(story.news_item)
+    if material:
+        tail_src = f"""
+
+===== TƯ LIỆU THAM KHẢO (ghi chú của chủ kênh + tư liệu app tìm được — chỉ lấy số liệu từ đây) =====
+{material}"""
+    else:
+        tail_src = ""
+    tail = tail_src + f"""
 
 ===== CÁCH TRẢ LỜI (bắt buộc) =====
 - Trả về DUY NHẤT một khối ```json … ``` chứa MỘT JSON object đúng schema ở mục QUY TẮC OUTPUT (pillar, source_ids_used,
@@ -117,9 +132,15 @@ def request(session: Session, story: Story, *, actual_audio_seconds: float | Non
         actual_audio_seconds, prev = _latest_audio_feedback(session, story)
     ctx = script_ctx(session, story, actual_audio_seconds, prev=prev)
     text, words = build_prompt(ctx, story)
-    req = WebScriptRequest(story_id=story.id, reason="duration" if actual_audio_seconds else "first",
-                           actual_audio_seconds=actual_audio_seconds, target_words=words, prompt_chars=len(text), selected_at=now())
-    session.add(req)
+    req = session.scalar(select(WebScriptRequest).where(WebScriptRequest.story_id == story.id,  # chủ đề tự nhập: dùng lại dòng
+                                                        WebScriptRequest.status.in_(["preparing", "failed"])))
+    if req is None:
+        req = WebScriptRequest(story_id=story.id, reason="duration" if actual_audio_seconds else "first")
+        session.add(req)
+    req.status, req.error, req.actual_audio_seconds, req.target_words = "waiting", None, actual_audio_seconds, words
+    req.prompt_chars, req.selected_at = len(text), now()
+    if actual_audio_seconds:
+        req.reason = "duration"
     session.flush()
     path = story_dir(story) / f"claude_web_prompt_{req.id[:8]}.txt"
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -282,7 +303,10 @@ def cancel(session: Session, req: WebScriptRequest, actor: str) -> None:
 
 def ser(session: Session, req: WebScriptRequest, with_prompt: bool = False) -> dict:
     st = session.get(Story, req.story_id)
+    from .topic_video import is_topic
+
     out = {"id": req.id, "story_id": req.story_id, "topic": st.topic if st else "", "pillar": st.pillar if st else "",
+           "own_topic": bool(st and is_topic(st.news_item)),
            "state": st.state if st else None, "status": req.status, "reason": req.reason,
            "actual_audio_seconds": req.actual_audio_seconds, "target_words": req.target_words, "prompt_chars": req.prompt_chars,
            "created_at": req.created_at, "done_at": req.done_at, "done_by": req.done_by, "via": req.via,
@@ -298,7 +322,8 @@ HELP = ("Cách dùng Claude web:\n"
         "1) Mở file prompt (hoặc đính kèm file vào app Claude), dán vào claude.ai và gửi.\n"
         "2) Claude trả lời xong → bấm Copy → dán vào đây (trả lời tin nhắn này cho chắc). Bài dài Telegram tự chia nhiều tin — "
         "cứ gửi hết; JSON đủ thì app tự nhận, bài chữ thường thì gửi /xong. Gửi file .txt cũng được.\n"
-        "Lệnh: /bai — danh sách video chờ bài · /xong — chốt bài đang dán · /huy — xoá phần đã dán.")
+        "Lệnh: /chude <chủ đề> | <ghi chú> — làm video từ chủ đề của bạn · /bai — danh sách video chờ bài · "
+        "/xong — chốt bài đang dán · /huy — xoá phần đã dán.")
 
 
 def _buttons(req: WebScriptRequest) -> list[list[dict]]:
@@ -405,6 +430,19 @@ def handle_message(session: Session, msg: dict, tg, resume: bool = True) -> dict
     if cmd in ("/start", "/help", "/huongdan"):
         _reply(tg, chat_id, HELP)
         return {"ok": True, "cmd": cmd}
+    if cmd in ("/chude", "/chude@"):  # /chude <chủ đề> | <ghi chú, dữ kiện, link>
+        from . import topic_video
+
+        body = text.strip()[len(text.strip().split()[0]):].strip()
+        topic, _, notes = body.partition("|")
+        if len(topic.strip()) < 4:
+            _reply(tg, chat_id, "Gửi: /chude <chủ đề> | <ghi chú, dữ kiện, link (tuỳ chọn)>\n"
+                                "Ví dụ: /chude Có nên mua xe điện cũ năm 2027? | Mình muốn nói về pin và giá bán lại")
+            return {"ok": False, "cmd": cmd}
+        req = topic_video.create(session, topic, notes=notes, actor=f"telegram:{chat_id}", via="telegram")
+        _reply(tg, chat_id, f"🔎 Đang tìm tư liệu và soạn prompt cho: {topic.strip()}\nKhoảng 1–3 phút, xong app gửi file prompt vào đây.")
+        topic_video.start(req.id, tg=tg)
+        return {"ok": True, "cmd": cmd, "request_id": req.id}
     if cmd in ("/bai", "/claude"):
         reqs = waiting(session)
         if not reqs:
