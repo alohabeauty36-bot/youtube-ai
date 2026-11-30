@@ -52,12 +52,33 @@ def auto_publish_active() -> bool:
     return bool(s.full_auto and s.auto_publish_delay_minutes > 0)
 
 
+def publish_time(story: Story) -> datetime:
+    """Hết thời gian chờ (nút Dừng) → nếu bật giờ vàng, agent Giờ vàng chọn giờ công khai tốt nhất từ lúc đó trở đi."""
+    earliest = now() + timedelta(minutes=get_settings().auto_publish_delay_minutes)
+    if not get_settings().golden_hours_enabled:
+        return earliest
+    from sqlalchemy.orm import object_session
+
+    db = object_session(story)
+    if db is None:
+        return earliest
+    try:
+        from ..agents.golden_hours import pick_slot
+
+        at, why = pick_slot(db, earliest, exclude_story_id=story.id)
+        log.info("Giờ vàng cho %s: %s", story.id, why["reason"])
+        return at
+    except Exception:  # noqa: BLE001 — agent lỗi thì vẫn công khai theo thời gian chờ như cũ
+        log.exception("Giờ vàng: không chọn được giờ, dùng thời gian chờ", extra={"evcs_source": "pipeline"})
+        return earliest
+
+
 def schedule_publish(story: Story) -> datetime | None:
     """Gọi khi gửi Telegram cho video Autopilot: đặt giờ tự công khai (nếu đang bật)."""
     if not auto_publish_active() or story.mode != "AUTOPILOT_PRIVATE" or story.publish_hold:
         return None
     if story.publish_after is None:
-        story.publish_after = now() + timedelta(minutes=get_settings().auto_publish_delay_minutes)
+        story.publish_after = publish_time(story)
     return story.publish_after
 
 
@@ -288,7 +309,9 @@ def publish_due(db, providers=None) -> list[dict]:
             continue
         up.privacy_status_observed, up.observed_at = privacy, now()
         st.blockers = []
-        transition(db, st, S.PUBLISHED_AUTO, "autopublish", f"Tự công khai sau {get_settings().auto_publish_delay_minutes} phút chờ")
+        transition(db, st, S.PUBLISHED_AUTO, "autopublish",
+                   f"Tự công khai đúng giờ vàng {local_hhmm(st.publish_after)}" if get_settings().golden_hours_enabled
+                   else f"Tự công khai sau {get_settings().auto_publish_delay_minutes} phút chờ")
         db.add(ReviewEvent(story_id=st.id, action="auto_published", actor="autopublish", via="youtube",
                            note="Hết thời gian chờ, chủ kênh không bấm Dừng; kiểm chứng lại đạt"))
         audit(db, "autopublish", "story.auto_published", "story", st.id, video=up.youtube_video_id)
@@ -306,7 +329,7 @@ def hold(db, story: Story, actor: str, on: bool = True) -> dict:
     else:
         story.blockers = [b for b in (story.blockers or []) if "Dừng tự công khai" not in b]
         if auto_publish_active() and story.publish_after is None:
-            story.publish_after = now() + timedelta(minutes=get_settings().auto_publish_delay_minutes)
+            story.publish_after = publish_time(story)
     audit(db, actor, "story.autopublish_hold" if on else "story.autopublish_resume", "story", story.id)
     db.commit()
     return {"story_id": story.id, "publish_hold": story.publish_hold, "publish_after": story.publish_after}

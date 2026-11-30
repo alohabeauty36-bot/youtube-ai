@@ -87,6 +87,10 @@ class Settings(BaseSettings):
     # --- Tự động hoàn toàn: một công tắc cho Autopilot + lịch quét + tự sửa lỗi + tự công khai có hẹn giờ ---
     full_auto: bool = False
     auto_publish_delay_minutes: int = 120  # 0 = không tự công khai (vẫn giữ riêng tư như cũ)
+    golden_hours_enabled: bool = True  # tự công khai đúng giờ vàng (agents/golden_hours.py) thay vì ngay khi hết thời gian chờ
+    golden_lead_minutes: int = 60  # công khai trước giờ cao điểm N phút để YouTube kịp xử lý, đề xuất
+    golden_max_wait_hours: int = 24  # chờ giờ vàng tối đa N giờ sau khi hết thời gian chờ (tin nóng không để quá lâu)
+    golden_min_gap_hours: int = 2  # hai video tự công khai cách nhau tối thiểu N giờ
     auto_heal: bool = True  # tự xử lý lỗi cho mọi video (không cần bật Tự động hoàn toàn)
     auto_heal_max_attempts: int = 3  # tự sửa tối đa N lần, vẫn hỏng thì giữ video cho chủ kênh xem (không bỏ)
 

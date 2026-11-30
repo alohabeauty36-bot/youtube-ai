@@ -24,7 +24,7 @@ export default function Dashboard() {
         <div className="row">
           <span className="small">{st?.full_auto
             ? <>App tự quét tin, tự chọn tin, tự làm video, tự sửa lỗi (không được thì bỏ tin), tải lên RIÊNG TƯ và {st?.auto_publish_delay_minutes > 0
-              ? <>tự công khai sau <b>{st.auto_publish_delay_minutes} phút</b> nếu bạn không bấm ⛔ Dừng trên Telegram</> : <>giữ riêng tư để bạn tự công khai</>}. Luôn trong trần ngân sách AI.</>
+              ? <>tự công khai sau <b>{st.auto_publish_delay_minutes} phút</b>{st.golden_hours_enabled && <> vào <Link href="/growth/">giờ vàng</Link> kế tiếp</>} nếu bạn không bấm ⛔ Dừng trên Telegram</> : <>giữ riêng tư để bạn tự công khai</>}. Luôn trong trần ngân sách AI.</>
             : <>Bật để app tự làm mọi việc: quét tin, chọn tin, làm video, tự sửa lỗi, tải lên và tự công khai sau thời gian chờ (bạn vẫn có nút Dừng).</>}</span>
           <span className="right"><button className={st?.full_auto ? "" : "primary"} disabled={!!busy}
             onClick={() => act("full", () => api("/api/config", { method: "PUT", json: { values: { full_auto: !st?.full_auto } } }))}>
