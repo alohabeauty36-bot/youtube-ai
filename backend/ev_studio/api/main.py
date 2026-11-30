@@ -197,6 +197,9 @@ def story_detail(db: Session, st: Story) -> dict:
 
     req = wc.pending(db, st)
     out["web_request"] = wc.ser(db, req, with_prompt=True) if req else None
+    from ..services.storage import cleaned_info
+
+    out["files_cleaned"] = cleaned_info(get_settings().artifacts_dir / st.id)
     return out
 
 
@@ -755,6 +758,25 @@ def claude_web_list(db: Session = Depends(get_db), actor: Actor = Depends(curren
     return {"enabled": wc.on(), "mode": s.script_writer, "is_demo": s.is_demo, "telegram": bool(s.telegram_bot_token and s.allowed_chat_ids),
             "claude_url": wc.CLAUDE_URL, "waiting": [wc.ser(db, r, with_prompt=True) for r in wc.waiting(db)],
             "recent": [wc.ser(db, r) for r in done], "preparing": [wc.ser(db, r) for r in preparing]}
+
+
+@app.get("/api/storage")
+def storage_usage(db: Session = Depends(get_db), actor: Actor = Depends(current_actor)):
+    """Dung lượng dữ liệu video trên máy + số video sắp được dọn."""
+    from ..services.storage import usage
+
+    return usage(db)
+
+
+@app.post("/api/storage/cleanup")
+def storage_cleanup_now(db: Session = Depends(get_db), actor: Actor = Depends(require_owner)):
+    """Dọn ngay: video đã lên kênh quá hạn + kho đệm lâu không dùng."""
+    from ..services.storage import cleanup
+
+    res = cleanup(db, force=True)
+    audit(db, actor.name, "storage.cleanup", "system", None, stories=res.get("stories"), freed=res.get("freed_bytes"))
+    db.commit()
+    return res
 
 
 class OwnEssayIn(BaseModel):

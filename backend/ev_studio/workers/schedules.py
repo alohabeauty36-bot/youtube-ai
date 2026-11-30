@@ -121,6 +121,19 @@ def thumb_ctr_daily() -> dict:
         return {"ran": True, "changed": res["changed"]}
 
 
+def storage_cleanup() -> dict:
+    """Dọn file nặng của video đã lên kênh quá 24 giờ + kho đệm lâu không dùng (services/storage.py)."""
+    from ..services.storage import cleanup
+
+    with SessionLocal() as db:
+        try:
+            return cleanup(db)
+        except Exception:
+            db.rollback()
+            log.exception("Dọn dữ liệu lỗi", extra={"evcs_source": "scheduler"})
+            return {"ran": False}
+
+
 def start_scheduler() -> None:
     global _scheduler
     if _scheduler is not None:
@@ -136,6 +149,7 @@ def start_scheduler() -> None:
     _scheduler.add_job(auto_ops_tick, "interval", minutes=10, id="autoops", max_instances=1, coalesce=True)
     _scheduler.add_job(growth_daily, "cron", hour=6, minute=23, id="growth", max_instances=1, coalesce=True)
     _scheduler.add_job(ref_channels_daily, "cron", hour=5, minute=41, id="ref_channels", max_instances=1, coalesce=True)
+    _scheduler.add_job(storage_cleanup, "interval", hours=1, id="cleanup", max_instances=1, coalesce=True)
     _scheduler.add_job(weekly_reflect, "cron", day_of_week="sun", hour=3, minute=17, id="reflect", max_instances=1, coalesce=True)
     _scheduler.start()
     log.info("Scheduler đã chạy (quét mỗi %.1fh nếu bật trong Settings)", s.scan_interval_hours)

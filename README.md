@@ -61,7 +61,7 @@ Giữ nguyên: cấu hình và key đã nhập, **sổ cái ngân sách** (tiề
 
 **Truy cập:** khi mở trên chính máy chạy ứng dụng (127.0.0.1), bạn không cần mật khẩu. Khi truy cập từ máy khác, ứng dụng yêu cầu mật khẩu chủ kênh hoặc biên tập viên. Nếu ứng dụng nằm sau reverse proxy, các request có header proxy **không** được tin là truy cập cục bộ.
 
-**Dành cho lập trình viên:** `make test` chạy 263 test. `make demo` chạy toàn tuyến DEMO 10 phút. Docker: `docker compose up -d --build` (Postgres + Redis + worker VieNeu), rồi mở http://localhost:8010.
+**Dành cho lập trình viên:** `make test` chạy 266 test. `make demo` chạy toàn tuyến DEMO 10 phút. Docker: `docker compose up -d --build` (Postgres + Redis + worker VieNeu), rồi mở http://localhost:8010.
 
 ### Windows 11
 Nên dùng WSL2 (Ubuntu) với Docker Desktop. Cách native cũng chạy được với Python 3.12, FFmpeg (gyan.dev, có libass) và `pip install vieneu` (CPU/ONNX). GPU CUDA trên Windows cần cài `torch==2.8.0` cu128 trước, theo README của VieNeu.
@@ -119,6 +119,9 @@ Thiết lập → tab **Biên tập & thời lượng** → **Cách xử lý tin
 - **Cần quyền mới**: `youtube.force-ssl` (đổi trạng thái video). Bấm **Kết nối kênh YouTube** lại sau khi cập nhật.
 
 ⚠️ **Project Google Cloud chưa qua audit YouTube API**: video tải lên qua API bị YouTube khoá riêng tư; app sẽ báo "YouTube giữ video ở chế độ RIÊNG TƯ" và nhắn Telegram. Làm theo [`docs/youtube-api-audit.md`](docs/youtube-api-audit.md): bật GitHub Pages (trang chủ + chính sách quyền riêng tư có sẵn trong `docs/`), Publish app OAuth (hết phải kết nối lại mỗi 7 ngày), rồi nộp đơn audit.
+
+### 💾 Tự dọn dữ liệu video đã lên kênh (30/11/2026)
+Mỗi giờ app xoá file nặng của video đã tải lên YouTube (đọc lại thành công) quá **24 giờ**: MP4 1080p + bản xem trước + clip từng cảnh, âm thanh giọng đọc (cả đoạn trong kho đệm TTS chỉ video đó dùng), ảnh xem trước từng cảnh, tư liệu chép riêng. **Giữ** thumbnail (agent CTR vẫn đổi được), phụ đề, kịch bản, SEO, lịch sử trong DB. Video đã bỏ được dọn sau 3 ngày; kho đệm tư liệu / ảnh AI không dùng lại 14 ngày cũng bị xoá (mỗi lần dùng lại app đánh dấu lại). Trang **Phân tích & chi phí** có thẻ **💾 Bộ nhớ** (dung lượng, ổ đĩa còn trống, số video đã/chờ dọn) và nút **🧹 Dọn ngay**. Cài đặt ở Thiết lập → Dựng video & job (`cleanup_enabled`, `cleanup_after_hours`, `cleanup_rejected_days`, `cache_keep_days`). Muốn tải MP4 để đăng tay lên YouTube Studio thì tải trong 24 giờ đầu (`services/storage.py`).
 
 ### 📝 Dán bài luận → làm video (30/11/2026)
 Menu **📝 Dán bài luận → video**: dán bài luận bạn đã có (viết tay, Claude, ChatGPT…), tiêu đề / chủ đề / nhóm tuỳ chọn, bấm **🎬 Làm video**. App không gọi AI để viết: bài được làm sạch cho giọng đọc (bỏ đề mục, gạch đầu dòng, link; dòng "Tiêu đề: …" ở đầu được lấy làm tiêu đề), áp luật kênh (bỏ câu chính trị / xúc phạm / nói quá — **số liệu của bạn được giữ**), coi như đã duyệt, rồi làm giọng đọc, hình ảnh, phụ đề, thumbnail, SEO và tải lên RIÊNG TƯ. Tiêu đề bạn đặt không bị app đổi; để trống thì app tự đặt tít và chấm điểm. Độ dài giữ nguyên như bài (không ép 15–20 phút), chỉ cần không dưới 10 phút (~1.450 từ); bài ngắn hơn thì sau khi đọc thử app soạn prompt Claude web "viết thêm" để bạn dán bản dài hơn. Trang hiện số từ ≈ số phút đọc và danh sách video đã làm từ bài luận (`services/own_essay.py`, API `/api/own-essay`).
@@ -253,7 +256,7 @@ prompts/pillars/P1|P2|P3.md       hồ sơ trụ cột
 prompts/reference/…               Mục IV nguyên văn (tham khảo văn phong)
 frontend/                         Next.js 15 + TypeScript (xuất tĩnh → backend/ev_studio/web_dist, backend phục vụ)
 migrations/                       Alembic
-tests/                            263 test
+tests/                            266 test
 run.py, start.bat, start.sh       chạy bằng một lệnh
 backend/ev_studio/runtime_config.py  cấu hình API lưu mã hoá trong DB
 backend/ev_studio/agents/            Ban Tài chính (budget, pricing) + bộ não phòng ban (brain, memory, teachers, learning, writer) + Ban Tăng trưởng (growth)

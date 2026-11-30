@@ -116,8 +116,10 @@ function Review() {
       {s && <div className="grid g2">
         <div>
           <Card title="Xem trước" right={r && <Badge kind={r.qa_passed ? "ok" : "bad"}>QA {r.qa?.summary}</Badge>}>
-            {r ? <video controls src={mediaUrl(r.preview_url)} style={{ width: "100%", borderRadius: 8 }} /> : <p className="muted">Chưa dựng.</p>}
-            {r && <p className="small muted">{r.width}×{r.height} · {fmtTime(r.duration)} · SHA-256 {r.sha256?.slice(0, 16)}… · <a href={mediaUrl(r.video_url)}>tải MP4 1080p</a> · <a href={mediaUrl(r.srt_url)}>phụ đề .srt</a></p>}
+            {r && s.files_cleaned ? <div className="hint small">🧹 Đã xoá file video, âm thanh trên máy lúc {fmtDate(s.files_cleaned.at)} ({s.files_cleaned.reason}) để tiết kiệm bộ nhớ.
+              Video vẫn trên YouTube; thumbnail, kịch bản, SEO giữ nguyên.</div>
+              : r ? <video controls src={mediaUrl(r.preview_url)} style={{ width: "100%", borderRadius: 8 }} /> : <p className="muted">Chưa dựng.</p>}
+            {r && !s.files_cleaned && <p className="small muted">{r.width}×{r.height} · {fmtTime(r.duration)} · SHA-256 {r.sha256?.slice(0, 16)}… · <a href={mediaUrl(r.video_url)}>tải MP4 1080p</a> · <a href={mediaUrl(r.srt_url)}>phụ đề .srt</a></p>}
           </Card>
           <VisualCard v={s.visual} />
           {r && <Card title="Media QA">{r.qa?.checks?.map((c: any, i: number) => <div key={i} className="check"><span className="i">{c.ok ? "✅" : c.blocking === false ? "⚠️" : "⛔"}</span><span>{c.name} <span className="muted small">{c.detail}</span></span></div>)}</Card>}

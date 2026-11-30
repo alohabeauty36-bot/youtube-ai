@@ -219,6 +219,9 @@ class AIImageMaker:
             key = hashlib.sha1(f"{p}|{model}|{prompt}|{seed}".encode()).hexdigest()[:20]
             out = self.cache / f"ai_{p}_{key}.jpg"
             if out.exists() and out.stat().st_size > 0:
+                from ..storage import touch
+
+                touch(out)  # dùng lại → không bị dọn khỏi kho đệm
                 return Generated(out, p, model, prompt, True)
             if p == "cloudflare" and self._count(p) >= self.s.cloudflare_daily_images:
                 self.notes.append("Cloudflare: đã dùng hết hạn mức ảnh miễn phí hôm nay")

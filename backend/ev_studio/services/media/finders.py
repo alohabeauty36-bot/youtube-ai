@@ -344,6 +344,9 @@ def download(asset: FoundAsset, dest_dir: Path, client: httpx.Client | None = No
         cache_dir.mkdir(parents=True, exist_ok=True)
         hit = next(iter(sorted(cache_dir.glob(asset.cache_key + ".*"))), None)
         if hit is not None and hit.stat().st_size > 0:
+            from ..storage import touch
+
+            touch(hit)  # đang được dùng lại → không bị dọn khỏi kho đệm
             return hit
     c = client or httpx.Client(timeout=120, follow_redirects=True)
     try:

@@ -195,6 +195,12 @@ class Settings(BaseSettings):
     fal_image_size: str = "landscape_16_9"
     fal_price_per_image: float = 0.003  # USD; Ban Tài chính giữ chỗ trước mỗi ảnh
 
+    # --- dọn dữ liệu (chủ kênh 30/11/2026: video đã lên kênh xoá dữ liệu sau 24 giờ) ---
+    cleanup_enabled: bool = True
+    cleanup_after_hours: float = 24  # sau khi YouTube xác nhận đã nhận video
+    cleanup_rejected_days: float = 3  # video đã bỏ
+    cache_keep_days: float = 14  # kho đệm tư liệu/ảnh AI không dùng lại trong N ngày
+
     # --- render ---
     render_preset: str = "veryfast"
     render_burn_subtitles: bool = True
