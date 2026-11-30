@@ -120,7 +120,11 @@ def run_script_qa(out: dict, *, pack_claims: list[dict], source_texts: list[str]
 
     # độ dài & đoạn
     words = len(spoken.split())
-    r.add("Số từ trong khoảng tham khảo 1.100–1.900", 1100 <= words <= 1900, f"{words} từ", blocking=False)
+    from ..config import get_settings
+
+    _s = get_settings()
+    wlo, whi = int(_s.duration_min_seconds * 2.42 * 0.75), int(_s.duration_max_seconds * 2.42 * 1.15)
+    r.add(f"Số từ trong khoảng tham khảo {wlo:,}–{whi:,}".replace(",", "."), wlo <= words <= whi, f"{words} từ", blocking=False)
     paras = paragraphs(spoken)
     long_paras = [i for i, p in enumerate(paras) if sentence_count(p) > 6]
     r.add("Đoạn 2–5 câu (cảnh báo)", not long_paras, f"đoạn dài: {long_paras[:5]}", blocking=False)

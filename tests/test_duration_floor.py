@@ -6,10 +6,17 @@ import pytest
 from ev_studio.config import MIN_VIDEO_SECONDS, Settings, reset_settings_cache
 
 
-def test_defaults_are_at_least_10_minutes():
+def _no_test_durations(monkeypatch):
+    for k in ("DURATION_MIN_SECONDS", "DURATION_TARGET_SECONDS", "DURATION_MAX_SECONDS"):
+        monkeypatch.delenv(k, raising=False)  # conftest rút ngắn thời lượng cho test nhanh → xem mặc định thật
+
+
+def test_defaults_are_at_least_10_minutes(monkeypatch):
+    _no_test_durations(monkeypatch)
     s = Settings(_env_file=None, allow_short_duration_for_tests=False)
     assert MIN_VIDEO_SECONDS == 600
-    assert s.duration_min_seconds == 600
+    assert s.duration_min_seconds == 900  # bài luận 15–20 phút (chủ kênh 30/11/2026)
+    assert s.duration_max_seconds == 1200
     assert s.duration_min_seconds < s.duration_target_seconds < s.duration_max_seconds
     assert s.duration_target_seconds >= 630  # có biên an toàn trên 10 phút
 
@@ -65,3 +72,16 @@ def test_prompt_tells_writer_the_minimum():
     assert "TARGET_DURATION_SECONDS: 660" in msg
     assert "MIN_DURATION_SECONDS: 600" in msg and "MAX_DURATION_SECONDS: 720" in msg
     assert "không được dưới 10 phút" in load_prompts().system
+
+
+def test_prompt_asks_for_15_to_20_minute_essay(monkeypatch):
+    """Chủ kênh 30/11/2026: prompt dán lên Claude phải yêu cầu bài luận 15–20 phút đọc."""
+    from ev_studio.services import hooks
+
+    _no_test_durations(monkeypatch)
+    s = Settings(_env_file=None, allow_short_duration_for_tests=False)
+    note = hooks.script_note(s)
+    assert "15–20 phút" in note and "2.178–2.904 từ" in note and "17,5 phút" in note
+    short = Settings(_env_file=None, allow_short_duration_for_tests=False, duration_min_seconds=600,
+                     duration_target_seconds=660, duration_max_seconds=720)
+    assert hooks.duration_note(short) == ""

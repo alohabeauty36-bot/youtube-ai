@@ -150,9 +150,10 @@ class Settings(BaseSettings):
 
     # --- biên tập / thời lượng ---
     # Video KHÔNG được dưới 10 phút (MIN_VIDEO_SECONDS). Mục tiêu 11 phút để audio đo thật có biên an toàn.
-    duration_target_seconds: float = 660
-    duration_min_seconds: float = 600
-    duration_max_seconds: float = 720
+    # Bài luận 15–20 phút đọc (chủ kênh 30/11/2026 13:20); sàn cứng vẫn là 10 phút (MIN_VIDEO_SECONDS)
+    duration_target_seconds: float = 1050
+    duration_min_seconds: float = 900
+    duration_max_seconds: float = 1200
     # CHỈ dành cho test tự động (rút ngắn thời lượng cho nhanh). Không đặt biến này khi chạy thật.
     allow_short_duration_for_tests: bool = Field(False, validation_alias="EVCS_ALLOW_SHORT_DURATION")
     max_script_revisions: int = 3
@@ -164,7 +165,7 @@ class Settings(BaseSettings):
     freshness_max_age_hours: float = 24
 
     # --- hình ảnh video ---
-    stock_max_queries: int = 45  # tối đa số từ khoá tìm tư liệu cho một video (mỗi từ khoá ≤ 3 cảnh → ~120 cảnh/11 phút)
+    stock_max_queries: int = 70  # tối đa số từ khoá tìm tư liệu cho một video (mỗi từ khoá ≤ 3 cảnh → ~120 cảnh/11 phút)
     title_style: Literal["giat_tit", "can_bang"] = "giat_tit"
     # Ai viết kịch bản: claude_web = chủ kênh dán prompt vào claude.ai rồi dán bài lại (trang Claude web / Telegram);
     # api = Claude API tự viết (tốn tiền API, chạy tự động hoàn toàn). Chế độ DEMO luôn dùng bộ viết DEMO.

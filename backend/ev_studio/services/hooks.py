@@ -122,8 +122,32 @@ def title_style(settings=None) -> str:
     return v if v in STYLES else "giat_tit"
 
 
+def duration_note(settings=None) -> str:
+    """Prompt gốc (prompts/youtube_script_10min.md, có test khớp spec) viết cho video 10 phút; chủ kênh muốn bài dài hơn
+    (30/11/2026: "bài luận dài 15 - 20 phút đọc") → ghi đè độ dài và giãn nhịp giữ chân theo tỉ lệ."""
+    from ..config import get_settings
+
+    s = settings or get_settings()
+    lo, hi, t = float(s.duration_min_seconds), float(s.duration_max_seconds), float(s.duration_target_seconds)
+    if t <= 720:
+        return ""
+    def n(x: float) -> str:
+        return f"{int(x):,}".replace(",", ".")
+
+    wl, wh, wt = n(lo * 2.42), n(hi * 2.42), n(t * 2.42)
+    tm = f"{t / 60:.1f}".replace(".", ",")
+    return f"""
+
+## ĐỘ DÀI BÀI LUẬN (chủ kênh yêu cầu — ưu tiên hơn mọi chỗ nói "10 phút" / "11 phút" ở trên)
+Bài luận dài {lo / 60:.0f}–{hi / 60:.0f} phút đọc, nhắm khoảng {tm} phút: spoken_script khoảng {wl}–{wh} từ tiếng Việt
+(nhắm {wt} từ). Các mốc nhịp giữ chân ở trên kéo giãn theo tỉ lệ (mở đầu vẫn ≤ 30 giây). Độ dài đến từ NHIỀU luận
+điểm hơn — 5–7 luận điểm, mỗi luận điểm có ví dụ đời thường, phản biện, tác động tới người xem — không kéo dài một ý, không
+lặp câu. Thêm 1–2 lần "đổi góc nhìn" và 4–6 vòng lặp tò mò được đóng ở phần sau."""
+
+
 def script_note(settings=None) -> str:
-    return SCRIPT_NOTE if title_style(settings) == "giat_tit" else BALANCED_NOTE
+    base = SCRIPT_NOTE if title_style(settings) == "giat_tit" else BALANCED_NOTE
+    return base + duration_note(settings)
 
 
 def apply_title_pick(out: dict, keywords: list[str] | None = None, settings=None) -> dict:

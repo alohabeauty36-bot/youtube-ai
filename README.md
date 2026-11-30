@@ -1,7 +1,7 @@
 # EV Creator Studio
 
 Tòa soạn video AI **có người duyệt cuối** cho kênh YouTube tiếng Việt về VinFast và xe điện (ba trụ cột P1, P2, P3).
-Quy trình: quét tin hợp lệ → gom nguồn, tách claim, xác minh → chấm điểm → Claude viết ResearchPack và kịch bản **ít nhất 10 phút** (mục tiêu 11 phút) → VieNeu-TTS đọc (đo thời lượng bằng audio thật) → tư liệu có giấy phép hoặc đồ họa tự dựng → FFmpeg 1080p, phụ đề, thumbnail, SEO → **tải lên YouTube ở chế độ RIÊNG TƯ** → đọc lại để xác nhận private → nhắn Telegram → **chủ kênh tự công khai trên YouTube Studio**, hoặc app tự công khai sau thời gian chờ nếu bật Tự động hoàn toàn.
+Quy trình: quét tin hợp lệ → gom nguồn, tách claim, xác minh → chấm điểm → Claude viết ResearchPack và kịch bản **bài luận 15–20 phút** (mục tiêu 17,5 phút; sàn cứng 10 phút) → VieNeu-TTS đọc (đo thời lượng bằng audio thật) → tư liệu có giấy phép hoặc đồ họa tự dựng → FFmpeg 1080p, phụ đề, thumbnail, SEO → **tải lên YouTube ở chế độ RIÊNG TƯ** → đọc lại để xác nhận private → nhắn Telegram → **chủ kênh tự công khai trên YouTube Studio**, hoặc app tự công khai sau thời gian chờ nếu bật Tự động hoàn toàn.
 
 > 🔒 **Quyền riêng tư:** mọi upload dùng `privacyStatus="private"`, bị kiểm tra ba lớp (hàm tạo body, client ngay trước khi gọi API, ràng buộc CHECK trong DB) và được đọc lại bằng `videos.list`. Mặc định app **không bao giờ** công khai video: bấm "Đã kiểm duyệt" chỉ đổi trạng thái trong DB thành `APPROVED_PRIVATE`. Ngoại lệ duy nhất là chế độ **Tự động hoàn toàn** do chủ kênh tự bật (mục 3c): video được công khai sau thời gian chờ (mặc định 2 giờ), chỉ khi đã báo Telegram kèm nút **⛔ Dừng tự công khai**, chủ kênh không bấm Dừng, và kiểm chứng lại ngay trước đó vẫn đạt. Toàn bộ việc công khai nằm ở `services/youtube/publish.py`.
 
@@ -32,7 +32,7 @@ python run.py          # Windows: bấm đúp start.bat (hoặc: py run.py) · m
 
 Lần đầu, ứng dụng ở chế độ **DEMO**: mọi dữ liệu đều giả lập và gắn nhãn, không upload thật. Bạn bấm **Săn tin → Quét tin ngay** để xem cả quy trình hoạt động.
 
-**Thời lượng: video không bao giờ dưới 10 phút.** Mặc định tối thiểu 600 giây, mục tiêu 660 giây, tối đa 720 giây, đo bằng audio thật. Audio ngắn hơn 10 phút → Claude viết lại (tối đa 3 lần), vẫn ngắn → video dừng ở `NEEDS_REVIEW`, không render, không upload. Media QA có thêm kiểm tra cứng *Không dưới 10 phút* trên file MP4 cuối. Trang Thiết lập từ chối giá trị dưới 600 giây; file `.env` cũ còn `DURATION_MIN_SECONDS=570` được tự nâng lên 600/660/720.
+**Thời lượng: bài luận 15–20 phút đọc (từ 30/11/2026), không bao giờ dưới 10 phút.** Mặc định tối thiểu 900 giây, mục tiêu 1.050 giây, tối đa 1.200 giây, đo bằng audio thật; prompt (Claude API và Claude web) yêu cầu khoảng 2.200–2.900 từ, nhịp giữ chân giãn theo tỉ lệ (`hooks.duration_note`). Lần chạy đầu sau khi cập nhật, migration 0010 bỏ giá trị cũ 600/660/720 đã lưu trong Thiết lập (giá trị bạn tự đặt khác thì giữ). Audio lệch khung → Claude viết lại (tối đa 3 lần), vẫn ngắn → video dừng ở `NEEDS_REVIEW`, không render, không upload. Media QA có thêm kiểm tra cứng *Không dưới 10 phút* trên file MP4 cuối. Trang Thiết lập từ chối giá trị dưới 600 giây; file `.env` cũ còn `DURATION_MIN_SECONDS=570` được tự nâng lên 600/660/720.
 
 **Quét tin ở chế độ production.** Lần quét đầu tiên khi chưa có nguồn RSS nào, ứng dụng tự thêm 4 nguồn mặc định: mục Xe của VnExpress, Tuổi Trẻ, Thanh Niên, Dân trí (chặn hoặc thêm nguồn ở **Thiết lập → Nguồn tin**). Sau mỗi lần bấm **Quét tin ngay**, trang hiện kết quả: số bài lấy được, bài mới, bài trùng, và **lý do của từng nguồn lỗi** (URL feed sai, trang trả 404, robots.txt chặn, mất mạng, vừa quét xong nên phải đợi giãn cách 60 giây). Một nguồn lỗi không làm hỏng các nguồn khác. Chưa nhập key Claude thì vẫn quét được; tin được lưu ở trạng thái `research` cho tới khi có Claude để tách và xác minh claim.
 
@@ -61,7 +61,7 @@ Giữ nguyên: cấu hình và key đã nhập, **sổ cái ngân sách** (tiề
 
 **Truy cập:** khi mở trên chính máy chạy ứng dụng (127.0.0.1), bạn không cần mật khẩu. Khi truy cập từ máy khác, ứng dụng yêu cầu mật khẩu chủ kênh hoặc biên tập viên. Nếu ứng dụng nằm sau reverse proxy, các request có header proxy **không** được tin là truy cập cục bộ.
 
-**Dành cho lập trình viên:** `make test` chạy 260 test. `make demo` chạy toàn tuyến DEMO 10 phút. Docker: `docker compose up -d --build` (Postgres + Redis + worker VieNeu), rồi mở http://localhost:8010.
+**Dành cho lập trình viên:** `make test` chạy 261 test. `make demo` chạy toàn tuyến DEMO 10 phút. Docker: `docker compose up -d --build` (Postgres + Redis + worker VieNeu), rồi mở http://localhost:8010.
 
 ### Windows 11
 Nên dùng WSL2 (Ubuntu) với Docker Desktop. Cách native cũng chạy được với Python 3.12, FFmpeg (gyan.dev, có libass) và `pip install vieneu` (CPU/ONNX). GPU CUDA trên Windows cần cài `torch==2.8.0` cu128 trước, theo README của VieNeu.
@@ -249,7 +249,7 @@ prompts/pillars/P1|P2|P3.md       hồ sơ trụ cột
 prompts/reference/…               Mục IV nguyên văn (tham khảo văn phong)
 frontend/                         Next.js 15 + TypeScript (xuất tĩnh → backend/ev_studio/web_dist, backend phục vụ)
 migrations/                       Alembic
-tests/                            260 test
+tests/                            261 test
 run.py, start.bat, start.sh       chạy bằng một lệnh
 backend/ev_studio/runtime_config.py  cấu hình API lưu mã hoá trong DB
 backend/ev_studio/agents/            Ban Tài chính (budget, pricing) + bộ não phòng ban (brain, memory, teachers, learning, writer) + Ban Tăng trưởng (growth)
