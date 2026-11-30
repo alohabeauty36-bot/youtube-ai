@@ -77,6 +77,51 @@ function CtrCard() {
   );
 }
 
+/** Agent Giờ vàng: chọn giờ tự công khai video theo lượt xem thật của kênh (kênh mới: khung giờ tham khảo cho khán giả Việt). */
+function GoldenCard() {
+  const g = useLoad<any>("/api/golden-hours");
+  const [err, setErr] = useState<any>(null); const [busy, setBusy] = useState(false);
+  const [hover, setHover] = useState<[number, number] | null>(null);
+  const d = g.data; const m = d?.model; const cfg = d?.config || {}; const names: string[] = d?.weekday_names || [];
+  const run = async () => { setBusy(true); setErr(null); try { await api("/api/golden-hours/run", { method: "POST" }); await g.reload(); } catch (e) { setErr(e); } finally { setBusy(false); } };
+  const cell = 24, W = 70 + cell * 24, H = cell * 7;
+  const hv = hover && m ? `${names[hover[0]]} ${String(hover[1]).padStart(2, "0")}:00 — điểm ${m.days[hover[0]][hover[1]]}/100` : "di chuột vào ô để xem điểm";
+  return (
+    <Card title="⏰ Giờ vàng công khai video" right={<button disabled={busy} onClick={run}>{busy ? "Đang nghiên cứu…" : "Nghiên cứu lại ngay"}</button>}>
+      <ErrorBox error={err || g.error} />
+      <p className="small">{cfg.golden_hours_enabled
+        ? <>Hết thời gian chờ {cfg.auto_publish_delay_minutes} phút (nút ⛔ Dừng), agent chọn giờ công khai tốt nhất trong {cfg.golden_max_wait_hours} giờ tới,
+          lên trước giờ cao điểm <b>{cfg.golden_lead_minutes} phút</b>, hai video cách nhau tối thiểu {cfg.golden_min_gap_hours} giờ.</>
+        : <Badge kind="warn">Đang tắt: video tự công khai ngay khi hết thời gian chờ</Badge>}
+        {!cfg.full_auto && <> <Badge kind="info">Chỉ áp dụng khi bật Tự động hoàn toàn</Badge></>}
+        {" "}Chỉnh ở <Link href="/settings/">Thiết lập → Tự động hoàn toàn</Link>.</p>
+      {m && <>
+        <p className="small muted">Nghiên cứu lúc {fmtDate(m.at)} ({m.actor}) · học từ {m.videos_used} video công khai và {m.metric_days} ngày số liệu kênh
+          {m.is_demo && <> <Badge kind="demo">DEMO</Badge></>}</p>
+        {(m.notes || []).map((n: string, i: number) => <p key={i} className="small">{n}</p>)}
+        {d?.next_if_now && <p className="small">Nếu một video xong bây giờ: công khai lúc <b>{d.next_if_now.local}</b> — {d.next_if_now.reason}.</p>}
+        <div className="viz">
+          <div className="row small"><b>Điểm từng giờ công khai (0–100)</b><span className="right muted">{hv}</span></div>
+          <svg viewBox={`0 0 ${W} ${H + 18}`} width="100%" role="img" aria-label="Bảng điểm giờ công khai theo thứ và giờ" onMouseLeave={() => setHover(null)}>
+            {m.days.map((row: number[], di: number) => <g key={di}>
+              <text x={0} y={di * cell + cell * 0.65} fontSize={11} fill="var(--muted)">{names[di]}</text>
+              {row.map((v: number, h: number) => <rect key={h} x={70 + h * cell + 1} y={di * cell + 1} width={cell - 2} height={cell - 2} rx={3}
+                fill="var(--viz-1)" fillOpacity={0.08 + 0.92 * (v / 100)} stroke={hover && hover[0] === di && hover[1] === h ? "var(--fg)" : "none"}
+                onMouseEnter={() => setHover([di, h])} />)}
+            </g>)}
+            {[0, 6, 12, 18, 23].map(h => <text key={h} x={70 + h * cell + cell / 2} y={H + 14} fontSize={11} fill="var(--muted)" textAnchor="middle">{h}h</text>)}
+          </svg>
+        </div>
+        <p className="small">Giờ công khai tốt nhất: {(m.best || []).slice(0, 3).map((b: any) => `${names[b.weekday]} ${String(b.hour).padStart(2, "0")}:00`).join(" · ")}
+          {m.best_by_type && <> — ngày thường {m.best_by_type.weekday.map((h: number) => `${h}h`).join(", ")}; cuối tuần {m.best_by_type.weekend.map((h: number) => `${h}h`).join(", ")}</>}</p>
+      </>}
+      {(d?.scheduled || []).length > 0 && <table><thead><tr><th>Video đang hẹn công khai</th><th>Lúc</th></tr></thead><tbody>
+        {d.scheduled.map((x: any) => <tr key={x.story_id}><td className="small"><Link href={`/story/review/?id=${x.story_id}`}>{x.topic}</Link></td>
+          <td className="small">{x.local} {x.hold && <Badge kind="warn">Đã Dừng</Badge>}</td></tr>)}</tbody></table>}
+    </Card>
+  );
+}
+
 export default function Growth() {
   const g = useLoad<any>("/api/growth");
   const [err, setErr] = useState<any>(null); const [busy, setBusy] = useState(""); const [kpi, setKpi] = useState("");
@@ -127,6 +172,7 @@ export default function Growth() {
         </>}
       </Card>
 
+      <GoldenCard />
       {!p && <Card><p className="muted">Chưa có lần chạy nào. Bấm “Đồng bộ & lập kế hoạch”.</p></Card>}
       {p && <>
         <div className="grid g4">

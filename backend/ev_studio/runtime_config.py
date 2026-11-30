@@ -107,6 +107,16 @@ FIELDS: list[ConfigField] = [
                      "thời gian chờ nếu bạn không bấm Dừng trên Telegram. Luôn trong trần ngân sách AI."),
     ConfigField("auto_publish_delay_minutes", "Tự công khai sau (phút) — 0 = không tự công khai", "auto", "int",
                 help="Video tải lên RIÊNG TƯ, Telegram báo kèm nút Dừng; hết thời gian này mà không bị Dừng thì app công khai."),
+    ConfigField("golden_hours_enabled", "Tự công khai đúng giờ vàng", "auto", "bool",
+                help="Bật (mặc định): hết thời gian chờ, agent Giờ vàng chọn giờ công khai tốt nhất trong vài giờ tới — học từ "
+                     "lượt xem của chính kênh (giờ công khai nào lên view nhanh, ngày nào trong tuần xem nhiều), kênh còn ít "
+                     "dữ liệu thì theo khung giờ tham khảo cho khán giả Việt (tối 19–22 giờ, trưa 11–13 giờ). Tắt: công khai "
+                     "ngay khi hết thời gian chờ như trước."),
+    ConfigField("golden_lead_minutes", "Công khai trước giờ cao điểm (phút)", "auto", "int",
+                help="Mặc định 60: video lên trước giờ khán giả xem đông nhất 1 tiếng để YouTube kịp xử lý và đề xuất."),
+    ConfigField("golden_max_wait_hours", "Chờ giờ vàng tối đa (giờ)", "auto", "int",
+                help="Mặc định 24. Tin nóng mất dần độ mới nên agent cũng trừ điểm theo số giờ phải chờ."),
+    ConfigField("golden_min_gap_hours", "Hai video tự công khai cách nhau tối thiểu (giờ)", "auto", "int"),
     ConfigField("auto_heal", "Tự xử lý lỗi (mọi video)", "auto", "bool",
                 help="Bật (mặc định): video bị dừng được app tự chẩn đoán và sửa mỗi 10 phút (viết lại kịch bản, bỏ qua kiểm tra, "
                      "chờ ngân sách, chạy lại…). Không tự xử lý được (thiếu key, hoặc đã thử đủ số lần) thì giữ video, ghi "
@@ -360,6 +370,12 @@ def save(session, values: dict[str, Any], clear: list[str], actor: str) -> SaveR
         raise ValueError("Thời gian chờ tự công khai phải trong khoảng 0–10080 phút")
     if merged.get("full_auto") and 0 < int(merged.get("auto_publish_delay_minutes", 120)) < 15:
         raise ValueError("Thời gian chờ tự công khai tối thiểu 15 phút để bạn kịp bấm Dừng")
+    if not 0 <= int(merged.get("golden_lead_minutes", 60)) <= 240:
+        raise ValueError("Số phút công khai trước giờ cao điểm phải trong khoảng 0–240")
+    if not 1 <= int(merged.get("golden_max_wait_hours", 24)) <= 72:
+        raise ValueError("Thời gian chờ giờ vàng tối đa phải trong khoảng 1–72 giờ")
+    if not 0 <= int(merged.get("golden_min_gap_hours", 2)) <= 12:
+        raise ValueError("Giãn cách giữa hai video phải trong khoảng 0–12 giờ")
     if not 0 <= int(merged.get("auto_heal_max_attempts", 2)) <= 10:
         raise ValueError("Số lần tự chạy lại phải trong khoảng 0–10")
     if not 0 <= float(merged.get("kpi_monthly_revenue_usd", 0)) <= 10_000_000:

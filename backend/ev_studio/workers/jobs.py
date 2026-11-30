@@ -1133,7 +1133,7 @@ def notify_telegram_job(session: Session, story: Story, p: Providers) -> dict:
         topic=story.topic, pillar=story.pillar, title=v.selected_title, duration_s=r.duration or 0,
         source_line=f"{news.publisher} — {pub_date}", qa_summary=r.qa.get("summary", "?"), unverified=unverified,
         review_url=review_url, studio_url=studio, video_id=up.youtube_video_id, is_demo=story.is_demo,
-        publish_at=local_hhmm(publish_at) if publish_at else None)
+        publish_at=(local_hhmm(publish_at) + (" (giờ vàng)" if s.golden_hours_enabled else "")) if publish_at else None)
     tg = p.get_telegram()
     sent = 0
     for chat in sorted(chats):

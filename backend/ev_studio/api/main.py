@@ -961,6 +961,23 @@ def thumbnails_ctr_run(db: Session = Depends(get_db), actor: Actor = Depends(req
     return ctr_watch(db, actor=actor.name)
 
 
+@app.get("/api/golden-hours")
+def golden_hours_get(db: Session = Depends(get_db), actor: Actor = Depends(current_actor)):
+    """Agent Giờ vàng: điểm từng giờ trong tuần, giờ sẽ chọn nếu một video xong bây giờ, các video đang hẹn giờ công khai."""
+    from ..agents.golden_hours import overview
+
+    return overview(db)
+
+
+@app.post("/api/golden-hours/run")
+def golden_hours_run(db: Session = Depends(get_db), actor: Actor = Depends(require_owner)):
+    """Nghiên cứu lại giờ vàng ngay từ số liệu kênh hiện có."""
+    from ..agents.golden_hours import learn, overview
+
+    learn(db, actor=actor.name)
+    return overview(db)
+
+
 @app.post("/api/stories/{sid}/assets/search")
 def assets_search(sid: str, db: Session = Depends(get_db), actor: Actor = Depends(current_actor)):
     from ..providers import Providers
@@ -1178,7 +1195,9 @@ def get_settings_api(db: Session = Depends(get_db), actor: Actor = Depends(curre
                    "score_autopilot": s.score_autopilot, "duration_range": [s.duration_min_seconds, s.duration_max_seconds],
                    "full_auto": s.full_auto, "auto_publish_delay_minutes": s.auto_publish_delay_minutes,
                    "auto_heal_max_attempts": s.auto_heal_max_attempts,
-                   "privacy": (f"tải lên RIÊNG TƯ, tự công khai sau {s.auto_publish_delay_minutes} phút nếu không bấm Dừng"
+                   "golden_hours_enabled": s.golden_hours_enabled,
+                   "privacy": (f"tải lên RIÊNG TƯ, tự công khai sau {s.auto_publish_delay_minutes} phút"
+                               + (" vào giờ vàng kế tiếp" if s.golden_hours_enabled else "") + " nếu không bấm Dừng"
                                if s.full_auto and s.auto_publish_delay_minutes > 0 else "private (chủ kênh tự công khai)")}
 
 

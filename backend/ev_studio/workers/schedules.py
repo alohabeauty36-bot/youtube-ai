@@ -83,6 +83,7 @@ def growth_daily() -> dict:
             log.exception("Ban Tăng trưởng lỗi", extra={"evcs_source": "scheduler"})
             out = {"ran": False}
     out["ctr"] = thumb_ctr_daily()
+    out["golden_hours"] = golden_hours_daily()
     from ..agents.goals import send_morning_report
 
     with SessionLocal() as db:
@@ -105,6 +106,20 @@ def ref_channels_daily() -> list:
             db.rollback()
             log.exception("Kênh mẫu: đọc lại lỗi", extra={"evcs_source": "scheduler"})
             return []
+
+
+def golden_hours_daily() -> dict:
+    """Agent Giờ vàng: nghiên cứu lại giờ công khai tốt nhất từ số liệu kênh vừa đồng bộ."""
+    from ..agents.golden_hours import learn
+
+    with SessionLocal() as db:
+        try:
+            m = learn(db, actor="scheduler")
+        except Exception:
+            db.rollback()
+            log.exception("Agent Giờ vàng lỗi", extra={"evcs_source": "scheduler"})
+            return {"ran": False}
+        return {"ran": True, "videos_used": m["videos_used"]}
 
 
 def thumb_ctr_daily() -> dict:
