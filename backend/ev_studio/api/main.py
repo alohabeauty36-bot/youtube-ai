@@ -193,6 +193,10 @@ def story_detail(db: Session, st: Story) -> dict:
     ch = db.get(Channel, st.channel_id) if st.channel_id else None
     out["channel"] = {"id": ch.id, "title": ch.title, "youtube_channel_id": ch.youtube_channel_id, "is_demo": ch.is_demo} if ch else None
     out["thumbnail"] = thumbnail_info(db, st, r)
+    from ..services import web_claude as wc
+
+    req = wc.pending(db, st)
+    out["web_request"] = wc.ser(db, req, with_prompt=True) if req else None
     return out
 
 

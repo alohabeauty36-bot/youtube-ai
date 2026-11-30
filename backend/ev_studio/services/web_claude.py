@@ -83,7 +83,8 @@ def build_prompt(ctx: dict, story: Story) -> tuple[str, int]:
         redo = (f"\n\nĐÂY LÀ LẦN VIẾT LẠI: bản trước đọc thành {a:.0f} giây "
                 f"({'NGẮN hơn' if a < mins else 'DÀI hơn'} khung {mins:.0f}–{float(ctx.get('max_duration_seconds') or 720):.0f} giây). "
                 f"Viết lại toàn bộ, spoken_script khoảng {lo}–{hi} từ; giữ các dữ kiện có nguồn, "
-                + ("bổ sung phân tích, bối cảnh, phản biện — không độn câu lặp." if a < mins else "cắt bớt ý lặp, giữ kết luận."))
+                + ("có thể giữ nguyên bài trước (PREVIOUS_SPOKEN_SCRIPT ở trên) rồi viết THÊM phân tích, bối cảnh, ví dụ, phản biện "
+                   "cho đủ số từ — không độn câu lặp." if a < mins else "cắt bớt ý lặp, giữ kết luận."))
     head = (f"Bạn hãy làm đúng theo HƯỚNG DẪN và DỮ LIỆU dưới đây để viết kịch bản lời đọc cho một video YouTube tiếng Việt.\n"
             f"(Prompt do app EV Creator Studio soạn cho video: «{story.topic}» — mã {story.id[:8]})")
     from .topic_video import source_text
@@ -103,8 +104,10 @@ def build_prompt(ctx: dict, story: Story) -> tuple[str, int]:
   main_angle, title_options gồm đúng 3 tiêu đề, selected_title_index, spoken_script, closing_teaser, editorial_claim_map,
   production_notes, unresolved_questions_for_editor). Không viết gì ngoài khối đó.
 - KHÔNG dùng artifact / tệp đính kèm / công cụ tìm kiếm; trả lời thẳng trong khung chat để chép lại được.
-- spoken_script dài khoảng {lo}–{hi} từ tiếng Việt (≈ {target_s / 60:.0f} phút đọc). Không bỏ dở giữa chừng; nếu bị giới hạn độ dài,
-  viết gọn câu chữ nhưng vẫn đủ số từ.{redo}"""
+- ĐỘ DÀI LÀ YÊU CẦU CỨNG: spoken_script phải có {lo}–{hi} từ tiếng Việt (≈ {target_s / 60:.0f} phút đọc; video dưới 10 phút
+  sẽ không dùng được). Đừng viết ngắn hơn — chưa đủ số từ thì thêm phân tích, ví dụ đời thường, phản biện, tác động tới người xem.
+- Nếu câu trả lời quá dài cho một tin nhắn: dừng ở cuối một câu; tôi sẽ nhắn "tiếp", bạn viết tiếp ĐÚNG chỗ đang dừng
+  (không mở lại khối ```json, không lặp lại phần đã viết).{redo}"""
     text = f"{head}\n\n===== HƯỚNG DẪN =====\n{system}\n\n===== DỮ LIỆU & NHIỆM VỤ =====\n{user}{tail}\n"
     return text, target_words
 
@@ -142,15 +145,36 @@ def request(session: Session, story: Story, *, actual_audio_seconds: float | Non
     if actual_audio_seconds:
         req.reason = "duration"
     session.flush()
+    why = wait_reason(req, prev)
     path = story_dir(story) / f"claude_web_prompt_{req.id[:8]}.txt"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
     req.prompt_path = str(path)
-    story.blockers = [f"{WAIT_NOTE}: dán prompt vào claude.ai rồi dán câu trả lời ở trang Claude web hoặc gửi cho bot Telegram"]
+    story.blockers = [f"{WAIT_NOTE}: {why} Dán prompt vào claude.ai rồi dán câu trả lời ở trang Claude web hoặc gửi cho bot Telegram."]
     audit(session, "system", "claude_web.request", "story", story.id, reason=req.reason, words=words)
     if notify:
         notify_telegram(session, req, story, tg=tg)
     return req
+
+
+def _mmss(sec: float | None) -> str:
+    sec = int(round(sec or 0))
+    return f"{sec // 60} phút {sec % 60:02d} giây"
+
+
+def wait_reason(req: WebScriptRequest, prev: ScriptVersion | None = None) -> str:
+    """Vì sao video đang chờ bài — câu dễ hiểu cho chủ kênh (không phải lỗi)."""
+    s = get_settings()
+    if req.reason == "duration" and req.actual_audio_seconds:
+        a = req.actual_audio_seconds
+        lo, hi = s.duration_min_seconds, s.duration_max_seconds
+        what = f"bản v{prev.version} ({prev.word_count} từ)" if prev is not None else "bản trước"
+        side = "NGẮN hơn" if a < lo else "DÀI hơn"
+        return (f"cần viết lại vì {what} đọc thành {_mmss(a)} — {side} khung {_mmss(lo)}–{_mmss(hi)}. "
+                f"Bản mới cần khoảng {req.target_words} từ.")
+    if req.reason == "topic":
+        return "chủ đề bạn nhập đã có prompt, chờ bạn dán bài."
+    return f"video cần kịch bản (khoảng {req.target_words} từ)."
 
 
 def prompt_text(req: WebScriptRequest) -> str:
@@ -305,8 +329,15 @@ def ser(session: Session, req: WebScriptRequest, with_prompt: bool = False) -> d
     st = session.get(Story, req.story_id)
     from .topic_video import is_topic
 
+    prev = None
+    if req.reason == "duration" and st is not None:
+        prev = session.scalar(select(ScriptVersion).where(ScriptVersion.story_id == st.id, ScriptVersion.actual_audio_seconds.is_not(None))
+                              .order_by(ScriptVersion.version.desc()))
+    s = get_settings()
     out = {"id": req.id, "story_id": req.story_id, "topic": st.topic if st else "", "pillar": st.pillar if st else "",
-           "own_topic": bool(st and is_topic(st.news_item)),
+           "own_topic": bool(st and is_topic(st.news_item)), "why": wait_reason(req, prev),
+           "min_seconds": s.duration_min_seconds, "max_seconds": s.duration_max_seconds,
+           "prev_version": prev.version if prev else None, "prev_words": prev.word_count if prev else None,
            "state": st.state if st else None, "status": req.status, "reason": req.reason,
            "actual_audio_seconds": req.actual_audio_seconds, "target_words": req.target_words, "prompt_chars": req.prompt_chars,
            "created_at": req.created_at, "done_at": req.done_at, "done_by": req.done_by, "via": req.via,

@@ -198,6 +198,12 @@ def test_own_topic_to_prompt_to_video(seeded, monkeypatch, tmp_path):
             again = s.get(WebScriptRequest, res["web_request_id"])
             assert again.reason == "duration" and again.actual_audio_seconds > 200 and "LẦN VIẾT LẠI" in wc.prompt_text(again)
             assert "DÀI hơn" in wc.prompt_text(again)
+            from ev_studio.api.main import story_detail
+
+            d = story_detail(s, s.get(Story, sid))
+            assert d["web_request"]["id"] == again.id and "cần viết lại vì bản v1" in d["web_request"]["why"]
+            assert "DÀI hơn khung" in d["web_request"]["why"] and d["web_request"]["prompt"]
+            assert any("cần viết lại vì" in b for b in d["blockers"])
         # Telegram: /chude tạo chủ đề, bot gửi lại prompt
         tg = DemoTelegramClient(outbox=tmp_path / "tg.jsonl")
         with SessionLocal() as s:

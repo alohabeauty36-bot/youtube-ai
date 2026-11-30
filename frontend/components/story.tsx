@@ -3,6 +3,7 @@ import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { api } from "@/lib/api";
 import { Badge, DemoBanner, ErrorBox, StateBadge, StoryTabs, useLoad } from "@/components/ui";
+import { WAIT_NOTE, WebReqCard } from "@/components/claudeweb";
 
 const RUNNING_STATES = ["RESEARCHING", "RENDERING", "UPLOADING"];
 
@@ -51,6 +52,7 @@ export function NextSteps({ s, reload, compact = false }: { s: any; reload: () =
 export function StoryHeader({ s, active, reload }: { s: any; active: "editor" | "media" | "review"; reload: () => void }) {
   const [err, setErr] = useState<any>(null);
   if (!s) return null;
+  const blockers: string[] = (s.blockers || []).filter((b: string) => !b.startsWith(WAIT_NOTE));  // chờ dán bài: không phải lỗi
   const run = async () => { setErr(null); try { await api(`/api/stories/${s.id}/run`, { method: "POST" }); setTimeout(reload, 500); } catch (e) { setErr(e); } };
   return (
     <>
@@ -68,11 +70,12 @@ export function StoryHeader({ s, active, reload }: { s: any; active: "editor" | 
         <span className="right"><button onClick={async () => { setErr(null); try { await api(`/api/stories/${s.id}/hold`, { method: "POST", json: { hold: !s.publish_hold } }); reload(); } catch (e) { setErr(e); } }}>
           {s.publish_hold ? "Cho phép tự công khai lại" : "⛔ Dừng tự công khai"}</button></span></div>}
       {s.auto_heal_attempts > 0 && <p className="small muted">Đã tự chạy lại {s.auto_heal_attempts} lần.</p>}
-      {s.next_steps?.length > 0 && <NextSteps s={s} reload={reload} />}
-      {s.blockers?.length > 0 && <div className="error"><b>Đang bị chặn:</b><ul>{s.blockers.map((b: string, i: number) => <li key={i}>{b}</li>)}</ul>
-        {s.blockers.some((b: string) => b.includes("BLOCKED_BY_CREDENTIALS")) && <a href="/settings/">→ Mở Thiết lập để nhập/kiểm tra key API, rồi bấm “Chạy tiếp / thử lại”.</a>}</div>}
-      {s.last_error && !s.blockers?.length && s.state.startsWith("FAILED") && <div className="error small">{s.last_error}</div>}
-      {(s.last_error || s.blockers?.length > 0) && <p className="small"><a href={`/errors/?story_id=${s.id}`}>→ Xem nhật ký lỗi của video này</a></p>}
+      {s.web_request && <WebReqCard r={s.web_request} reload={reload} inStory />}
+      {s.next_steps?.length > 0 && !(s.web_request && s.next_steps.every((x: any) => x.action === "claude_web")) && <NextSteps s={s} reload={reload} />}
+      {blockers.length > 0 && <div className="error"><b>Đang bị chặn:</b><ul>{blockers.map((b: string, i: number) => <li key={i}>{b}</li>)}</ul>
+        {blockers.some((b: string) => b.includes("BLOCKED_BY_CREDENTIALS")) && <a href="/settings/">→ Mở Thiết lập để nhập/kiểm tra key API, rồi bấm “Chạy tiếp / thử lại”.</a>}</div>}
+      {s.last_error && !blockers.length && s.state.startsWith("FAILED") && <div className="error small">{s.last_error}</div>}
+      {(blockers.length > 0 || (s.last_error && s.state.startsWith("FAILED"))) && <p className="small"><a href={`/errors/?story_id=${s.id}`}>→ Xem nhật ký lỗi của video này</a></p>}
       <ErrorBox error={err} />
       <StoryTabs id={s.id} active={active} />
     </>
