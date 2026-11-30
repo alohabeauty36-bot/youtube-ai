@@ -312,7 +312,9 @@ def save_script_version(session: Session, story: Story, out: dict, *, created_by
         corpus = [news.title, news.raw_excerpt, story.topic, story.editorial_notes or "", json.dumps(rp.content, ensure_ascii=False)]
         corpus += [x.get("text") or "" for x in (news.supporting_sources or [])]
         corpus += [f"{c.text} {c.value or ''} {c.unit or ''}" for c in story_claims(session, story)]
-        out, rules_report = content_rules.enforce(out, corpus)
+        from ..services.own_essay import is_essay
+
+        out, rules_report = content_rules.enforce(out, corpus, check_numbers=not is_essay(news))
     if out.get("spoken_script"):  # chấm sức hút 3 tiêu đề; chế độ giật tít tự chọn tiêu đề mạnh nhất
         from ..services.hooks import apply_title_pick
 
@@ -371,9 +373,16 @@ def tts_job(session: Session, story: Story, p: Providers) -> dict:
     bad = [x["segment_key"] for x in m.segments if not x["qc"]["ok"]]
     out = {"audio_path": str(m.path), "duration": m.duration, "segments": len(m.segments), "voice": voice,
            "cache_hits": sum(x["cache_hit"] for x in m.segments), "qc_issues": bad, "is_demo": tts.is_demo}
-    if bad and not tts.is_demo:
+    from ..services import quality_gates as qg
+
+    if bad and not tts.is_demo and not qg.skip_on():  # "Bỏ qua mọi kiểm tra" / luật kênh cá nhân: chỉ ghi lại, không chặn
         raise GateBlocked([f"TTS QC lỗi ở {', '.join(bad[:10])} — nghe lại/sửa đoạn"])
-    if not (s.duration_min_seconds <= m.duration <= s.duration_max_seconds):
+    lo, hi = s.duration_min_seconds, s.duration_max_seconds
+    from ..services.own_essay import is_essay
+
+    if is_essay(story.news_item):  # bài luận chủ kênh tự viết: giữ nguyên độ dài, chỉ cần không dưới 10 phút
+        lo, hi = min(s.duration_min_seconds, MIN_VIDEO_SECONDS), float("inf")
+    if not (lo <= m.duration <= hi):
         session.commit()  # lưu duration đo thật để hiển thị
         raise DurationOutOfRange(m.duration)
     if not tts.is_demo:

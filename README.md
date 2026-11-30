@@ -61,7 +61,7 @@ Giữ nguyên: cấu hình và key đã nhập, **sổ cái ngân sách** (tiề
 
 **Truy cập:** khi mở trên chính máy chạy ứng dụng (127.0.0.1), bạn không cần mật khẩu. Khi truy cập từ máy khác, ứng dụng yêu cầu mật khẩu chủ kênh hoặc biên tập viên. Nếu ứng dụng nằm sau reverse proxy, các request có header proxy **không** được tin là truy cập cục bộ.
 
-**Dành cho lập trình viên:** `make test` chạy 261 test. `make demo` chạy toàn tuyến DEMO 10 phút. Docker: `docker compose up -d --build` (Postgres + Redis + worker VieNeu), rồi mở http://localhost:8010.
+**Dành cho lập trình viên:** `make test` chạy 263 test. `make demo` chạy toàn tuyến DEMO 10 phút. Docker: `docker compose up -d --build` (Postgres + Redis + worker VieNeu), rồi mở http://localhost:8010.
 
 ### Windows 11
 Nên dùng WSL2 (Ubuntu) với Docker Desktop. Cách native cũng chạy được với Python 3.12, FFmpeg (gyan.dev, có libass) và `pip install vieneu` (CPU/ONNX). GPU CUDA trên Windows cần cài `torch==2.8.0` cu128 trước, theo README của VieNeu.
@@ -119,6 +119,10 @@ Thiết lập → tab **Biên tập & thời lượng** → **Cách xử lý tin
 - **Cần quyền mới**: `youtube.force-ssl` (đổi trạng thái video). Bấm **Kết nối kênh YouTube** lại sau khi cập nhật.
 
 ⚠️ **Project Google Cloud chưa qua audit YouTube API**: video tải lên qua API bị YouTube khoá riêng tư; app sẽ báo "YouTube giữ video ở chế độ RIÊNG TƯ" và nhắn Telegram. Làm theo [`docs/youtube-api-audit.md`](docs/youtube-api-audit.md): bật GitHub Pages (trang chủ + chính sách quyền riêng tư có sẵn trong `docs/`), Publish app OAuth (hết phải kết nối lại mỗi 7 ngày), rồi nộp đơn audit.
+
+### 📝 Dán bài luận → làm video (30/11/2026)
+Menu **📝 Dán bài luận → video**: dán bài luận bạn đã có (viết tay, Claude, ChatGPT…), tiêu đề / chủ đề / nhóm tuỳ chọn, bấm **🎬 Làm video**. App không gọi AI để viết: bài được làm sạch cho giọng đọc (bỏ đề mục, gạch đầu dòng, link; dòng "Tiêu đề: …" ở đầu được lấy làm tiêu đề), áp luật kênh (bỏ câu chính trị / xúc phạm / nói quá — **số liệu của bạn được giữ**), coi như đã duyệt, rồi làm giọng đọc, hình ảnh, phụ đề, thumbnail, SEO và tải lên RIÊNG TƯ. Tiêu đề bạn đặt không bị app đổi; để trống thì app tự đặt tít và chấm điểm. Độ dài giữ nguyên như bài (không ép 15–20 phút), chỉ cần không dưới 10 phút (~1.450 từ); bài ngắn hơn thì sau khi đọc thử app soạn prompt Claude web "viết thêm" để bạn dán bản dài hơn. Trang hiện số từ ≈ số phút đọc và danh sách video đã làm từ bài luận (`services/own_essay.py`, API `/api/own-essay`).
+- TTS QC từng đoạn (tốc độ đọc bất thường, clipping) không còn chặn video khi bật "Bỏ qua mọi kiểm tra" / luật kênh cá nhân — chỉ ghi lại.
 
 ### ✍️ Viết kịch bản bằng Claude trên web (dán tay, mặc định từ 30/11/2026)
 Thiết lập → tab Claude → **Ai viết kịch bản** = `claude_web` (mặc định) hoặc `api`.
@@ -249,7 +253,7 @@ prompts/pillars/P1|P2|P3.md       hồ sơ trụ cột
 prompts/reference/…               Mục IV nguyên văn (tham khảo văn phong)
 frontend/                         Next.js 15 + TypeScript (xuất tĩnh → backend/ev_studio/web_dist, backend phục vụ)
 migrations/                       Alembic
-tests/                            261 test
+tests/                            263 test
 run.py, start.bat, start.sh       chạy bằng một lệnh
 backend/ev_studio/runtime_config.py  cấu hình API lưu mã hoá trong DB
 backend/ev_studio/agents/            Ban Tài chính (budget, pricing) + bộ não phòng ban (brain, memory, teachers, learning, writer) + Ban Tăng trưởng (growth)

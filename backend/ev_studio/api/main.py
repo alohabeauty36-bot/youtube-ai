@@ -757,6 +757,34 @@ def claude_web_list(db: Session = Depends(get_db), actor: Actor = Depends(curren
             "recent": [wc.ser(db, r) for r in done], "preparing": [wc.ser(db, r) for r in preparing]}
 
 
+class OwnEssayIn(BaseModel):
+    essay: str = Field(..., min_length=50, max_length=200_000)
+    title: str = Field("", max_length=100)
+    topic: str = Field("", max_length=400)
+    pillar: Literal["auto", "P1", "P2", "P3"] = "auto"
+
+
+@app.get("/api/own-essay")
+def own_essay_list(db: Session = Depends(get_db), actor: Actor = Depends(current_actor)):
+    """Video làm từ bài luận chủ kênh dán sẵn (mới nhất trước)."""
+    from ..services import own_essay
+
+    return {"recent": own_essay.recent(db), "min_words": own_essay.estimate("")["min_words"],
+            "words_per_second": own_essay.WORDS_PER_SECOND}
+
+
+@app.post("/api/own-essay")
+def own_essay_create(body: OwnEssayIn, db: Session = Depends(get_db), actor: Actor = Depends(current_actor)):
+    """Bài luận có sẵn → video: lưu làm kịch bản (không gọi AI viết), làm giọng đọc, hình ảnh, dựng, tải RIÊNG TƯ."""
+    from ..services import own_essay
+
+    try:
+        return own_essay.create(db, body.essay, title=body.title, topic=body.topic,
+                                pillar=None if body.pillar == "auto" else body.pillar, actor=actor.name)
+    except own_essay.EssayError as e:
+        raise HTTPException(400, str(e)) from None
+
+
 class TopicIn(BaseModel):
     topic: str = Field(..., min_length=4, max_length=400)
     notes: str = Field("", max_length=8000)

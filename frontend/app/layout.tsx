@@ -18,6 +18,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
               <Link href="/news">Săn tin</Link>
               <Link href="/channels">Kênh mẫu</Link>
               <Link href="/stories">Video đang làm</Link>
+              <Link href="/bai-luan">📝 Dán bài luận → video</Link>
               <Link href="/claude-web">✍️ Claude web (dán bài)</Link>
               <Link href="/essays">Bài luận</Link>
               <Link href="/agents">Bộ não AI & Ngân sách</Link>

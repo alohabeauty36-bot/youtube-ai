@@ -122,7 +122,7 @@ def unknown_numbers(sentence: str, corpus: Corpus) -> list[str]:
     return out
 
 
-def classify(sentence: str, corpus: Corpus) -> tuple[str, str] | None:
+def classify(sentence: str, corpus: Corpus, check_numbers: bool = True) -> tuple[str, str] | None:
     """(quy tắc bị vi phạm, chi tiết) hoặc None."""
     s = _norm(sentence)
     low = s.lower()
@@ -135,7 +135,7 @@ def classify(sentence: str, corpus: Corpus) -> tuple[str, str] | None:
     ex = [w for w in HARD_EXAGGERATION if _has(w, low) and not corpus.has_phrase(w)]
     if ex:
         return "noi_qua", ", ".join(ex[:3])
-    nums = unknown_numbers(s, corpus)
+    nums = unknown_numbers(s, corpus) if check_numbers else []
     if nums:
         return "bia_so", ", ".join(nums[:4])
     return None
@@ -157,14 +157,15 @@ LABEL = {"noi_qua": "Không nói quá sự thật", "bia_so": "Không bịa số
 MAX_DROP_RATIO = 0.25  # bỏ quá 1/4 số câu vì số liệu → nhiều khả năng nguồn thiếu, chỉ cảnh báo phần số liệu
 
 
-def enforce(out: dict, corpus_texts: list[str]) -> tuple[dict, dict]:
-    """Áp 4 quy tắc lên kịch bản: làm mềm câu nói quá, bỏ câu vi phạm, gạt tiêu đề vi phạm. Trả (kịch bản mới, báo cáo)."""
+def enforce(out: dict, corpus_texts: list[str], check_numbers: bool = True) -> tuple[dict, dict]:
+    """check_numbers=False: bài luận chủ kênh tự viết — chủ kênh là nguồn số liệu, không bỏ câu vì số.
+    Áp 4 quy tắc lên kịch bản: làm mềm câu nói quá, bỏ câu vi phạm, gạt tiêu đề vi phạm. Trả (kịch bản mới, báo cáo)."""
     corpus = Corpus(corpus_texts)
     spoken = _norm(out.get("spoken_script") or "")
     spoken, softened = soften(spoken, corpus)
     paras = [p for p in re.split(r"\n\s*\n", spoken) if p.strip()]
     total = sum(len(sentences(p)) for p in paras) or 1
-    verdicts = [[classify(x, corpus) for x in sentences(p)] for p in paras]
+    verdicts = [[classify(x, corpus, check_numbers) for x in sentences(p)] for p in paras]
     num_drops = sum(1 for vs in verdicts for v in vs if v and v[0] == "bia_so")
     keep_numbers = num_drops / total > MAX_DROP_RATIO
     removed: list[dict] = []
@@ -193,7 +194,7 @@ def enforce(out: dict, corpus_texts: list[str]) -> tuple[dict, dict]:
     for i, t in enumerate(out.get("title_options") or []):
         title = _norm(str(t.get("title") or ""))
         title_soft, _ = soften(title, corpus)
-        v = classify(title_soft, corpus)
+        v = classify(title_soft, corpus, check_numbers)
         if v:
             bad_titles.append({"index": i, "rule": v[0], "detail": v[1], "title": title})
         elif title_soft != title:

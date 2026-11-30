@@ -163,7 +163,7 @@ def apply_title_pick(out: dict, keywords: list[str] | None = None, settings=None
         if i < len(scores):
             scores[i] = {"score": 0, "reasons": ["vi phạm luật kênh — không dùng"]}
             res["title_scores"] = scores
-    if title_style(settings) == "giat_tit":
+    if title_style(settings) == "giat_tit" and not out.get("title_locked"):  # tiêu đề chủ kênh tự đặt: không đổi
         cur = int(out.get("selected_title_index") or 0)
         cur = cur if 0 <= cur < len(opts) else 0
         allowed = [i for i in range(len(opts)) if i not in banned] or list(range(len(opts)))

@@ -42,7 +42,7 @@ def on(story: Story | None = None, settings=None) -> bool:
     if story is not None:  # video từ chủ đề chủ kênh tự nhập: luôn viết bằng Claude web
         from .topic_video import is_topic
 
-        if is_topic(story.news_item):
+        if is_topic(story.news_item):  # (bài luận có sẵn cũng mang cờ chủ đề tự nhập)
             return True
     return getattr(s, "script_writer", "api") == "claude_web"
 
