@@ -662,6 +662,9 @@ def storyboard_job(session: Session, story: Story, p: Providers) -> dict:
     explain = _style(story) == "giai_thich"
     slides: dict[int, dict] = {}
     flag_plan: dict[int, str] = {}
+    comment_plan: dict[int, str] = {}
+    mascot_on = False
+    n_bullets = 0
     if explain:
         from ..services.media import explainer as ex
 
@@ -670,6 +673,11 @@ def storyboard_job(session: Session, story: Story, p: Providers) -> dict:
 
         # cờ bay khi lời đọc chuyển sang một quốc gia (lần nhắc đầu), không trùng / liền slide và tranh chibi
         flag_plan = fl.plan_flags(_slide_inputs(scenes, segs), set(slides) | set(chibi_q))
+        from ..services.media import mascot as ms
+
+        if ms.choice() != "tat":  # có linh vật: cảnh bình luận (linh vật lớn trên nền tối) + linh vật cạnh slide danh sách
+            mascot_on = True
+            comment_plan = ex.plan_comments(_slide_inputs(scenes, segs), plan, set(slides) | set(chibi_q) | set(flag_plan), total)
     sec_no = 0
     uses: dict[str, int] = {}
     last_seen: dict[str, int] = {}
@@ -699,9 +707,19 @@ def storyboard_job(session: Session, story: Story, p: Providers) -> dict:
         bg_asset = None
         motion = renderer.MOTIONS[sc.idx % len(renderer.MOTIONS)]
         slide = slides.get(sc.idx) if kind in ("broll", "keypoint", "question") else None
-        if explain and (kind == "credits" or (kind == "stat" and claim_id) or (slide and slide["type"] != "section")):
+        comment_m = None
+        if sc.idx in comment_plan and not slide and kind in ("broll", "keypoint", "question"):
+            comment_m = ms.layer_for(ms.pose_for(kind, sc.text), height=ms.COMMENT_H, x_right=ms.COMMENT_X)
+        if explain and (kind == "credits" or (kind == "stat" and claim_id) or (slide and slide["type"] != "section") or comment_m):
             bg_asset = None
-            if kind == "credits":
+            side_m = None
+            if comment_m:  # cảnh bình luận: linh vật lớn bên phải, chữ bình luận bên trái, nền xanh đêm có quầng sáng
+                is_q = kind == "question"
+                overlay = ex.slide_comment(ov_path, storyboard.key_sentence(sc.text, 18) if is_q else caption, brand, demo,
+                                           label="CÂU HỎI" if is_q else "BÌNH LUẬN")
+                kind, bgk = "slide_comment", "comment"
+                side_m = comment_m
+            elif kind == "credits":
                 credits = [a["credit"] for a in assets if a["credit"]]
                 line = ("Nguồn tin: " + ", ".join(publishers[:3]) + ". " if publishers else "") + \
                     ("Ghi công hình ảnh: " + "; ".join(dict.fromkeys(credits)) if credits else "Ghi công hình ảnh, nhạc: xem mô tả video.")
@@ -716,7 +734,10 @@ def storyboard_job(session: Session, story: Story, p: Providers) -> dict:
             else:
                 t = slide["type"]
                 if t == "bullets":
-                    overlay = ex.slide_bullets(ov_path, slide.get("title", ""), slide["items"], brand, demo)
+                    n_bullets += 1
+                    if mascot_on and n_bullets % 2 == 1:  # linh vật đứng bên phải chỉ vào danh sách (xen kẽ)
+                        side_m = ms.layer_for("point")
+                    overlay = ex.slide_bullets(ov_path, slide.get("title", ""), slide["items"], brand, demo, leave_right=bool(side_m))
                 elif t == "compare":
                     ics = list(slide.get("icons") or []) + [None, None]
                     overlay = ex.slide_compare(ov_path, slide["title"], slide["items"], slide["right_title"], slide["right_items"],
@@ -727,7 +748,11 @@ def storyboard_job(session: Session, story: Story, p: Providers) -> dict:
                                              brand, demo)
                 kind, bgk = f"slide_{t}", t
                 sc.payload["slide"] = slide
-            bg = {"kind": "graphic", "path": str(ex.background(ex.BG_OF[bgk])), "motion": "none"}
+            bg = {"kind": "graphic", "motion": "none",
+                  "path": str(ex.spotlight_bg(get_settings().artifacts_dir / "_explainer_spotlight.jpg") if bgk == "comment"
+                              else ex.background(ex.BG_OF[bgk]))}
+            if side_m:
+                bg["mascot"] = side_m
             prev_bg_id = None
         elif kind in ("formula", "timeline", "pros_cons", "credits"):  # đồ họa thông tin toàn màn hình, có Ken Burns nhẹ
             gpath = gdir / f"scene_{sc.idx:03d}.png"
@@ -897,7 +922,9 @@ def _place_mascot(scene_rows: list, rows: list[dict]) -> int:
 
     if ms.choice() == "tat":
         return 0
-    plan = ms.plan_scenes(rows)
+    n_pre = sum(1 for sc_row in scene_rows if (sc_row.payload.get("bg") or {}).get("mascot"))
+    has = {sc_row.idx for sc_row in scene_rows if (sc_row.payload.get("bg") or {}).get("mascot")}  # cảnh bình luận / danh sách
+    plan = ms.plan_scenes(rows, taken=has)
     if rows and rows[-1]["kind"] == "end_screen":  # màn kết: linh vật đứng cạnh thẻ Đăng ký, chỉ tay về ô video tiếp theo
         plan[rows[-1]["idx"]] = "point"
     n = 0
@@ -916,7 +943,7 @@ def _place_mascot(scene_rows: list, rows: list[dict]) -> int:
         except Exception:  # noqa: BLE001 — chỉ là ảnh xem trước
             pass
         n += 1
-    return n
+    return n + n_pre
 
 
 def _slide_inputs(scenes: list, segs: list[dict]) -> list[dict]:

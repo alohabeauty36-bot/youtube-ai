@@ -264,20 +264,22 @@ def overlay_section(path: Path, number: int, title: str, brand: str, demo: bool 
     return lay.save()
 
 
-def slide_bullets(path: Path, title: str, items: list[str], brand: str, demo: bool = False) -> Path:
-    """Danh sách ý trên nền lưới tối: ô vuông đỏ + chữ in hoa trắng, từng ý trồi lên cách nhau ~0,5 giây."""
+def slide_bullets(path: Path, title: str, items: list[str], brand: str, demo: bool = False, leave_right: bool = False) -> Path:
+    """Danh sách ý trên nền lưới tối: ô vuông đỏ + chữ in hoa trắng, từng ý trồi lên cách nhau ~0,5 giây.
+    leave_right: dồn danh sách sang trái, chừa góc phải cho linh vật đứng chỉ vào."""
     lay = _layers(path, brand, demo)
     items = [i for i in items if i][:4]
     d0 = ImageDraw.Draw(Image.new("L", (8, 8)))
     size = 54
+    max_w = 1020 if leave_right else 1180
     for size in (54, 48, 42, 38):
         f = _font("head", size)
-        if all(len(wrap(d0, _up(t), f, 1180)) <= 2 for t in items):
+        if all(len(wrap(d0, _up(t), f, max_w)) <= 2 for t in items):
             break
     f = _font("head", size)
-    rows = [wrap(d0, _up(t), f, 1180)[:2] for t in items]
+    rows = [wrap(d0, _up(t), f, max_w)[:2] for t in items]
     block_w = max((d0.textlength(ln, font=f) for r in rows for ln in r), default=600) + 80
-    x = max(220, int((W - block_w) / 2))
+    x = 170 if leave_right else max(220, int((W - block_w) / 2))
     step = int(size * 1.25)
     total_h = sum(len(r) * step + 34 for r in rows)
     tf, tlines = _fit(_up(title), "label", (40, 34), 1400, 1) if title else (None, [])
@@ -825,3 +827,76 @@ CARTOON_NOTE = """
 - cartoon: true cho khoảng 15% số cảnh (không trùng / liền cảnh có slide) mà lời đọc nói về CON NGƯỜI hoặc TÌNH HUỐNG đời
   thường (người mua phân vân ở showroom, chủ xe sạc ở nhà, gia đình đi chơi, kỹ thuật viên kiểm tra pin…). Cảnh đó vẽ thành
   tranh hoạt hình chibi 2D phẳng: image_prompt_en tả nhân vật (người Việt, không người thật), hành động, cảm xúc, bối cảnh."""
+
+
+# ------------------------------------------------------------------ cảnh BÌNH LUẬN (linh vật lớn trên nền tối, như video mẫu)
+
+COMMENT_EVERY_S = 180.0  # ~1 cảnh / 3 phút
+COMMENT_MAX = 6
+
+
+def spotlight_bg(out: Path) -> Path:
+    """Nền xanh đêm có quầng sáng sau lưng linh vật (bên phải) + lưới mờ."""
+    if out.exists():
+        return out
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    base = np.array((12, 18, 38), np.float32)
+    glow = np.exp(-(((xx - 1500) / 620) ** 2 + ((yy - 640) / 520) ** 2))[..., None]
+    a = base + glow * np.array((48, 70, 130), np.float32)
+    img = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
+    d = ImageDraw.Draw(img, "RGBA")
+    for x in range(48, W, 96):
+        d.line([(x, 0), (x, H)], fill=(255, 255, 255, 12), width=2)
+    for y in range(24, H, 96):
+        d.line([(0, y), (W, y)], fill=(255, 255, 255, 12), width=2)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    img.save(out, "JPEG", quality=92)
+    return out
+
+
+def slide_comment(path: Path, text: str, brand: str, demo: bool = False, label: str = "BÌNH LUẬN") -> Path:
+    """Chữ bình luận bên trái (linh vật lớn đứng bên phải, dựng ở renderer): nhãn đỏ + dấu ngoặc kép + 2–4 dòng chữ lớn,
+    từ quan trọng tô vàng, từng dòng trồi lên."""
+    from .graphics import _lines_rise
+    from .motion_text import display_font
+
+    lay = _layers(path, brand, demo)
+    tag, d = lay.canvas()
+    f = _font("head", 34)
+    tw = d.textlength(label, font=f)
+    d.rounded_rectangle([150, 190, 150 + tw + 48, 248], 10, fill=RED + (255,))
+    d.text((174, 197), label, font=f, fill=WHITE)
+    lay.add(tag, "slide", 0.05)
+    q, d = lay.canvas()
+    d.text((140, 250), "“", font=display_font(200), fill=(255, 214, 0, 255))
+    lay.add(q, "pop", 0.15)
+    d0 = ImageDraw.Draw(Image.new("L", (8, 8)))
+    for size in (78, 68, 58, 50):
+        fl = display_font(size)
+        lines = wrap(d0, text, fl, 1020)
+        if len(lines) <= 4:
+            break
+    lines = lines[:4]
+    _lines_rise(lay, lines, fl, lambda d, ln, f: 160, 400, int(fl.size * 1.2), text, start=0.3, gap=0.16)
+    return lay.save()
+
+
+def plan_comments(rows: list[dict], plan: dict[int, dict], taken: set[int], total: float) -> dict[int, str]:
+    """Cảnh bình luận: {idx: kind gốc}. Chọn trong cảnh chữ nhấn / câu hỏi (theo kế hoạch Phòng Đạo diễn), ~1 cảnh mỗi 3 phút
+    (tối đa 6), rải đều, không 30 giây đầu / cảnh cuối, cảnh ≥ 4 giây, cách slide / tranh / cờ ≥ 3 cảnh."""
+    n = len(rows)
+    budget = min(COMMENT_MAX, max(1, round(total / COMMENT_EVERY_S)))
+    if n < 10:
+        return {}
+    last = rows[-1]["idx"]
+    cands = [r for r in rows if (plan.get(r["idx"]) or {}).get("kind") in ("keypoint", "question") and r["start"] >= 30
+             and r["idx"] != last and r["end"] - r["start"] >= 4.0]
+    out: dict[int, str] = {}
+    win = total / budget
+    for k in range(budget):
+        t = win * (k + 0.5)
+        pool = [r for r in cands if abs(r["start"] - t) <= win * 0.6 and all(abs(r["idx"] - j) >= 3 for j in [*taken, *out])]
+        if pool:
+            r = min(pool, key=lambda r: abs(r["start"] - t))
+            out[r["idx"]] = plan[r["idx"]]["kind"]
+    return out

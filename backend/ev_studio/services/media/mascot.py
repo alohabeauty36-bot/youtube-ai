@@ -261,7 +261,7 @@ def pose_for(kind: str, text: str) -> str:
     return "talk"
 
 
-def plan_scenes(rows: list[dict]) -> dict[int, str]:
+def plan_scenes(rows: list[dict], taken: set[int] | None = None) -> dict[int, str]:
     """Cảnh nào có linh vật: {idx: tư thế}. rows: [{idx, kind, text, start, end}] theo thứ tự.
     ~10% số cảnh, chỉ cảnh tư liệu (broll / keypoint / question — không slide, không tranh chibi, không mở đầu/kết),
     cảnh ≥ 3,5 giây, cách nhau ≥ 4 cảnh, rải đều; ưu tiên cảnh câu hỏi / chữ nhấn."""
@@ -276,7 +276,7 @@ def plan_scenes(rows: list[dict]) -> dict[int, str]:
     win = total / budget
     for k in range(budget):
         t = win * (k + 0.5)
-        pool = [r for r in ok if abs(r["start"] - t) <= win * 0.6 and all(abs(r["idx"] - j) >= 4 for j in out)]
+        pool = [r for r in ok if abs(r["start"] - t) <= win * 0.6 and all(abs(r["idx"] - j) >= 4 for j in [*out, *(taken or ())])]
         if not pool:
             continue
         r = min(pool, key=lambda r: abs(r["start"] - t) - (win * 0.3 if r["kind"] == "question" else 0))
@@ -288,8 +288,11 @@ def plan_scenes(rows: list[dict]) -> dict[int, str]:
     return dict(sorted(out.items()))
 
 
-def layer_for(pose: str, settings=None) -> dict | None:
-    """Thông tin dựng cảnh: ảnh tư thế (+ ảnh miệng mở để mấp máy), vị trí góc dưới phải, phần chân khuất dưới mép."""
+def layer_for(pose: str, settings=None, height: int = 0, x_right: int = 0) -> dict | None:
+    """Thông tin dựng cảnh: ảnh tư thế (+ ảnh miệng mở để mấp máy), vị trí góc dưới phải, phần chân khuất dưới mép.
+    height / x_right: cỡ và mép phải khác mặc định (cảnh bình luận dùng linh vật lớn)."""
+    height = height or H_ON_SCREEN
+    x_right = x_right or X_RIGHT
     s = settings or get_settings()
     base = pose_image(pose, s)
     if base is None:
@@ -303,9 +306,9 @@ def layer_for(pose: str, settings=None) -> dict | None:
     out_dir.mkdir(parents=True, exist_ok=True)
     paths = []
     with Image.open(base) as im0:
-        k = H_ON_SCREEN / im0.height
+        k = height / im0.height
     for p in [base] + ([flap] if flap else []):
-        q = out_dir / f"{Path(p).parent.name}_{Path(p).stem}_{H_ON_SCREEN}.png"
+        q = out_dir / f"{Path(p).parent.name}_{Path(p).stem}_{height}.png"
         if not q.exists() or q.stat().st_mtime < Path(p).stat().st_mtime:
             with Image.open(p) as im:
                 im.convert("RGBA").resize((max(1, int(im.width * k)), max(1, int(im.height * k))), Image.LANCZOS).save(q)
@@ -313,7 +316,7 @@ def layer_for(pose: str, settings=None) -> dict | None:
     with Image.open(paths[0]) as im:
         w, h = im.size
     return {"path": str(paths[0]), "flap": str(paths[1]) if len(paths) > 1 else None, "pose": pose,
-            "x": X_RIGHT - w, "y": 1080 - h + int(h * 0.08)}
+            "x": x_right - w, "y": 1080 - h + int(h * 0.08)}
 
 
 def filters(m: dict, duration: float, base: str, first_input: int, fps: int) -> tuple[str, str, list[str]]:
@@ -334,6 +337,9 @@ def filters(m: dict, duration: float, base: str, first_input: int, fps: int) -> 
                      f"enable='{en}'[mfv]")
         last = "mfv"
     return ";".join(parts), last, inputs
+
+
+COMMENT_H, COMMENT_X = 860, 1880  # cảnh bình luận: linh vật lớn bên phải
 
 
 def busy_ranges(scenes) -> list[tuple[float, float]]:

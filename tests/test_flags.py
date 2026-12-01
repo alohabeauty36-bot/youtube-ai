@@ -60,6 +60,11 @@ def test_explainer_video_has_flags_and_mascot_on_end_screen(seeded, monkeypatch)
             assert flags and len({sc.payload["country"] for sc in flags}) == len(flags)
             assert all(sc.payload["bg"]["kind"] == "video" and Path(sc.payload["bg"]["path"]).exists() for sc in flags)
             assert scenes[-1].visual_type == "end_screen" and scenes[-1].payload["bg"].get("mascot")
+            comments = [sc for sc in scenes if sc.visual_type == "slide_comment"]  # linh vật bình luận trên nền tối
+            assert comments and all(sc.payload["bg"]["mascot"]["y"] < 400 for sc in comments)
+            for sc in scenes:  # linh vật cạnh slide danh sách: danh sách dồn sang trái
+                if sc.visual_type == "slide_bullets" and sc.payload["bg"].get("mascot"):
+                    assert sc.payload["bg"]["mascot"]["pose"] == "point"
     finally:
         with SessionLocal() as db:
             db.execute(Story.__table__.update().where(Story.id == sid).values(created_at=now() - timedelta(days=3)))

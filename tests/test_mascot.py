@@ -144,3 +144,20 @@ def test_upload_custom_mascot_api(seeded, tmp_path, monkeypatch):
     assert info["custom_ready"] and "neutral" in info["custom"] and len(info["designs"]) == 3
     assert c.get(info["designs"][0]["preview"]).status_code == 200
     assert c.delete("/api/mascot/custom/neutral").status_code == 200
+
+
+def test_comment_scene_plan_and_render(tmp_path):
+    from ev_studio.services.media import explainer as ex
+    from ev_studio.services.media.motion_text import load_layers
+
+    rows = [{"idx": i, "text": f"Câu {i}.", "start": 6.0 * i, "end": 6.0 * i + 6, "new_par": False} for i in range(100)]
+    plan = {i: {"kind": "keypoint" if i % 3 == 1 else "broll"} for i in range(100)}
+    out = ex.plan_comments(rows, plan, taken={31, 61}, total=600.0)
+    assert 1 <= len(out) <= ex.COMMENT_MAX and all(plan[i]["kind"] == "keypoint" for i in out)
+    assert all(abs(i - j) >= 3 for i in out for j in (31, 61)) and all(rows[i]["start"] >= 30 for i in out)
+    p = ex.slide_comment(tmp_path / "c.png", "Xe điện cỡ nhỏ không dành cho mọi người", "VỰA TIN 365")
+    assert len(load_layers(p)) >= 4
+    assert Image.open(ex.spotlight_bg(tmp_path / "s.jpg")).size == (1920, 1080)
+    s = _settings(mascot="pin", artifacts_dir=tmp_path)
+    big = ms.layer_for("talk", s, height=ms.COMMENT_H, x_right=ms.COMMENT_X)
+    assert Image.open(big["path"]).height == ms.COMMENT_H and big["x"] < 1300
