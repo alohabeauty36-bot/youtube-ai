@@ -125,6 +125,7 @@ class ShotLLM(BaseModel):
     image_prompt_en: str = ""
     claim_id: str | None = None
     slide: dict | None = None  # chỉ video kiểu giải thích (media/explainer.py)
+    cartoon: bool = False      # kiểu giải thích: cảnh vẽ tranh hoạt hình chibi
 
 
 class ShotPlanLLM(BaseModel):
@@ -243,6 +244,8 @@ def validate_llm_plan(raw: dict, scenes: list[dict], stat_claims: dict[str, dict
             ip = ""
         row = {"idx": sc["idx"], "kind": kind, "query_en": q, "overlay_vi": ov, "claim_id": claim, "source": "llm",
                "image_prompt_en": ip}
+        if s.cartoon and ip:
+            row["cartoon"] = True
         if s.slide:
             from .media.explainer import validate_slide
 
@@ -272,9 +275,9 @@ def plan_shots(scenes: list[dict], *, claims: list[dict], claim_map: list[dict],
     extra = {}
     system = SYSTEM
     if explainer:  # video kiểu giải thích: Claude đề xuất luôn slide đồ họa cho ~1/4 số cảnh
-        from .media.explainer import ICONS, LLM_NOTE
+        from .media.explainer import CARTOON_NOTE, ICONS, LLM_NOTE
 
-        system = SYSTEM + LLM_NOTE
+        system = SYSTEM + LLM_NOTE + CARTOON_NOTE
         extra = {"icons_available": {k: v[3] for k, v in ICONS.items()}}
     user = json.dumps({"title": title, "pillar": pillar, **subject, **extra,
                        "claims": [{"claim_id": k, "text": v["text"], "value": v.get("value"), "unit": v.get("unit")}

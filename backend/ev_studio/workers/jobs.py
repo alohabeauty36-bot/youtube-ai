@@ -527,7 +527,16 @@ def media_job(session: Session, story: Story, p: Providers) -> dict:
                     take(as_found_asset(g, q), q)
                 ai_made, ai_notes = maker.made, maker.notes[:5]
                 session.commit()  # lưu bộ đếm ảnh/ngày ngay
-    plan_doc = {"scenes": len(scenes), "plan": plan, "queries": queries,
+    # Kiểu GIẢI THÍCH: tranh hoạt hình chibi cho ~15% cảnh nói về con người / tình huống (không trùng cảnh slide)
+    chibi = None
+    if _style(story) == "giai_thich" and s.explainer_cartoons_per_video > 0:
+        claim_info_m = {c["claim_key"]: {"text": c["text"], "value": c["value"], "unit": c["unit"]} for c in verified}
+        _, want = _explainer_plan(sv, scenes, segs, total, {x["idx"]: x for x in plan}, claim_info_m,
+                                  bool(news.effective_to or news.effective_from), s.explainer_cartoons_per_video)
+        chibi = _make_cartoons(session, story, s, want, take, by_query) | {"planned": len(want)}
+        ai_made += chibi["made"]
+        ai_notes = (ai_notes or []) + chibi["notes"]
+    plan_doc = {"scenes": len(scenes), "plan": plan, "queries": queries, "cartoons": chibi,
                 "main_subject": shotplan.TOPICS[main][1][0] if main is not None else None,
                 "illustration": ill if ill and ill.get("scene_group") else None, "assets_by_query": by_query, "errors": errors[:10],
                 "planner": plan[0]["source"] if plan else None, "ai_images_made": ai_made, "ai_notes": ai_notes,
@@ -627,6 +636,11 @@ def storyboard_job(session: Session, story: Story, p: Providers) -> dict:
         a["recent"] = bool(a["key"] and a["key"] in recent)
         a["dhash"] = hc.get(Path(a["path"]), a["media_type"], gdir0)
     hc.save()
+    # kiểu giải thích: tranh hoạt hình chibi dành riêng cho cảnh đã chọn (không cho cảnh khác lấy, không lọc dHash)
+    chibi_q = {int(k): q for k, q in ((doc.get("cartoons") or {}).get("scenes") or {}).items()}
+    chibi_ids = {i for q in chibi_q.values() for i in by_query.get(q, [])}
+    chibi_assets = {a["id"]: a for a in assets if a["id"] in chibi_ids}
+    assets = [a for a in assets if a["id"] not in chibi_ids]
     ill = doc.get("illustration") or None  # kiểu hoạt hình vẽ tay: cảnh → tranh của đoạn
     if ill:
         dropped_near = []  # tranh cùng phong cách có thể "giống nhau" theo dHash — không loại
@@ -650,9 +664,7 @@ def storyboard_job(session: Session, story: Story, p: Providers) -> dict:
     if explain:
         from ..services.media import explainer as ex
 
-        slides = ex.plan_slides(_slide_inputs(scenes, segs), plan, total,
-                                reserved=_reserved_scenes(scenes, plan, excerpt_to_claim, claim_info,
-                                                          bool(news.effective_to or news.effective_from)))
+        slides, _ = _explainer_plan(sv, scenes, segs, total, plan, claim_info, bool(news.effective_to or news.effective_from))
     sec_no = 0
     uses: dict[str, int] = {}
     last_seen: dict[str, int] = {}
@@ -739,9 +751,22 @@ def storyboard_job(session: Session, story: Story, p: Providers) -> dict:
             overlay = None
         else:
             drawn = None
-            if ill and str(sc.idx) in ill.get("scene_group", {}):
+            chibi = None
+            if explain and not slide and kind in ("broll", "keypoint", "question") and sc.idx in chibi_q:
+                chibi = next((chibi_assets[i] for i in by_query.get(chibi_q[sc.idx], []) if i in chibi_assets), None)
+            if chibi is not None:  # tranh hoạt hình chibi: đứng yên gần như hoàn toàn, chỉ phóng rất chậm
+                bg_asset = chibi
+                uses[chibi["id"]] = uses.get(chibi["id"], 0) + 1
+                last_seen[chibi["id"]] = sc.idx
+                with_footage += 1
+                bg = {"kind": "image", "path": chibi["path"], "motion": "zoom_in"}
+                kind = "cartoon"
+                drawn = chibi  # bỏ qua nhánh chọn tư liệu bên dưới
+            elif ill and str(sc.idx) in ill.get("scene_group", {}):
                 drawn = next((by_aid[i] for i in by_query.get(ill["scene_group"][str(sc.idx)], []) if i in by_aid), None)
-            if drawn is not None:  # tranh vẽ tay: lần đầu có hiệu ứng nét chì → màu; lần sau cắt cận vùng khác
+            if chibi is not None:
+                pass
+            elif drawn is not None:  # tranh vẽ tay: lần đầu có hiệu ứng nét chì → màu; lần sau cắt cận vùng khác
                 from ..services.media import illustration as il
 
                 bg_asset = drawn
@@ -855,6 +880,44 @@ def _slide_inputs(scenes: list, segs: list[dict]) -> list[dict]:
         out.append({"idx": sc.idx, "text": sc.text, "start": sc.start, "end": sc.end, "new_par": p0 != prev and first_part})
         prev = par_of.get(sc.segment_keys[-1]) if sc.segment_keys else prev
     return out
+
+
+def _explainer_plan(sv, scenes: list, segs: list[dict], total: float, plan: dict, claim_info: dict, has_timeline: bool,
+                    cartoons_limit: int = 0) -> tuple[dict, dict]:
+    """Kiểu giải thích: (slide theo cảnh, tranh hoạt hình theo cảnh) — cùng một cách tính ở media_job và storyboard_job."""
+    from ..services.media import explainer as ex
+
+    excerpt_to_claim = [(strip_accents_(e["relevant_script_excerpt"])[:80], e["claim_id"])
+                        for e in sv.content.get("editorial_claim_map", [])]
+    rows = _slide_inputs(scenes, segs)
+    reserved = _reserved_scenes(scenes, plan, excerpt_to_claim, claim_info, has_timeline)
+    slides = ex.plan_slides(rows, plan, total, reserved=reserved)
+    cartoons = ex.plan_cartoons(rows, plan, total, slides, cartoons_limit, reserved=reserved) if cartoons_limit > 0 else {}
+    return slides, cartoons
+
+
+def _make_cartoons(session: Session, story: Story, s, cartoons: dict[int, str], take, by_query: dict) -> dict:
+    """Tạo tranh hoạt hình chibi cho các cảnh đã chọn. Trả {idx (str): query} của tranh tạo được + ghi chú."""
+    from ..services.media import explainer as ex
+    from ..services.media import illustration as il
+    from ..services.media.ai_images import AIImageMaker, as_found_asset, providers_in_order
+
+    if not cartoons:
+        return {"scenes": {}, "made": 0, "notes": []}
+    if not providers_in_order(s):
+        return {"scenes": {}, "made": 0, "notes": ["Chưa cấu hình ảnh AI (Cloudflare/fal.ai) → không có cảnh hoạt hình chibi"]}
+    maker = AIImageMaker(s, s.artifacts_dir / "_ai_cache", session, story.id)
+    got: dict[str, str] = {}
+    for idx, desc in cartoons.items():
+        q = f"__chibi_{idx:03d}__"
+        g = maker.make(q, None, seed=il.seed_for(story.id, 1000 + idx), prompt=ex.cartoon_prompt(desc))
+        if g is None:
+            break  # hết lượt / hết tiền: cảnh còn lại dùng tư liệu như thường
+        take(as_found_asset(g, q), q)
+        if by_query.get(q):
+            got[str(idx)] = q
+    session.commit()
+    return {"scenes": got, "made": maker.made, "notes": maker.notes[:3]}
 
 
 def _reserved_scenes(scenes: list, plan: dict, excerpt_to_claim: list, claim_info: dict, has_timeline: bool) -> set[int]:

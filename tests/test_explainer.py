@@ -138,3 +138,98 @@ def test_explainer_video_mixes_footage_and_slides(seeded):
         with SessionLocal() as db:
             db.execute(Story.__table__.update().where(Story.id == sid).values(created_at=now() - timedelta(days=3)))
             db.commit()
+
+
+# ------------------------------------------------------------------ cảnh hoạt hình chibi (phần 3 + 5)
+
+def test_cartoon_moments_and_prompt():
+    m = ex.cartoon_moment("Nhiều người mua vẫn phân vân khi đứng ở trạm sạc.")
+    assert m.startswith("a young Vietnamese buyer") and "unsure" in m and "charging station" in m
+    assert ex.cartoon_moment("Giá pin giảm 20% trong năm nay.") is None
+    p = ex.cartoon_prompt("a VinFast VF 8 owner, photorealistic, 2025")
+    assert "vinfast" not in p.lower() and "8" not in p and "chibi" in p and "photorealistic" not in p.lower()
+
+
+def test_plan_cartoons_avoids_slides_and_spreads():
+    scenes, t = [], 0.0
+    texts = ["Người mua phân vân ở showroom.", "Chủ xe sạc tại nhà mỗi tối.", "Gia đình đi xa cuối tuần.", "Giá bán, chi phí sạc."]
+    for k in range(60):
+        scenes.append({"idx": k, "text": texts[k % 4] + f" Ý {k}.", "start": t, "end": t + 5, "new_par": k % 5 == 0})
+        t += 5
+    slides = ex.plan_slides(scenes, {}, t)
+    cart = ex.plan_cartoons(scenes, {}, t, slides, limit=24)
+    assert cart and len(cart) <= round(ex.CARTOON_RATIO * 60)
+    taken = sorted([*slides, *cart])
+    assert all(b - a >= 2 for a, b in zip(sorted(cart), sorted(cart)[1:]))
+    assert all(abs(i - j) >= 2 for i in cart for j in slides)
+    assert 0 not in cart and 59 not in cart and len(set(taken)) == len(taken)
+    assert len(ex.plan_cartoons(scenes, {}, t, slides, limit=2)) <= 2
+    assert ex.plan_cartoons(scenes, {}, t, slides, limit=0) == {}
+    plan = {30: {"cartoon": True, "image_prompt_en": "a grandmother waving at a small electric car in a village"}}
+    if all(abs(30 - j) >= 2 for j in slides):
+        assert ex.plan_cartoons(scenes, plan, t, slides, limit=24).get(30, "").startswith("a grandmother")
+
+
+def test_shotplan_keeps_llm_cartoon_flag():
+    from ev_studio.services import shotplan
+
+    scenes = [{"idx": 0, "text": "Chủ xe sạc tại nhà mỗi tối.", "start": 0, "end": 5}]
+    raw = {"shots": [{"idx": 0, "kind": "broll", "query_en": "electric car charging home", "overlay_vi": "Sạc tại nhà",
+                      "image_prompt_en": "a car owner plugging in a small electric car at home in the evening", "cartoon": True}]}
+    assert shotplan.validate_llm_plan(raw, scenes, {})[0]["cartoon"] is True
+    raw["shots"][0]["image_prompt_en"] = ""
+    assert "cartoon" not in shotplan.validate_llm_plan(raw, scenes, {})[0]
+
+
+CHIBI_ESSAY = "\n\n".join(
+    f"{t} Đây là đoạn {i}, nói tiếp về trải nghiệm thực tế trong phố đông." for i, t in enumerate(
+        ["Người mua thường phân vân khi chọn xe điện cỡ nhỏ.", "Chủ xe sạc tại nhà mỗi tối sau giờ làm.",
+         "Gia đình trẻ dùng xe cho những chuyến đi xa cuối tuần.", "Người mua cân nhắc ba thứ: giá bán, chi phí sạc và pin.",
+         "Kỹ thuật viên kiểm tra pin định kỳ ở xưởng bảo dưỡng."] * 6))
+
+
+def test_explainer_video_has_chibi_cartoon_scenes(seeded, monkeypatch):
+    import io
+
+    from PIL import ImageDraw
+
+    from ev_studio.providers import Providers
+    from ev_studio.services import own_essay
+    from ev_studio.services.media import ai_images
+    from ev_studio.workers.jobs import run_pipeline
+
+    prompts = []
+
+    class Gen:
+        def generate(self, prompt: str, seed: int) -> bytes:
+            prompts.append(prompt)
+            img = Image.new("RGB", (1344, 768), ((seed * 53) % 255, 180, 120))
+            ImageDraw.Draw(img).ellipse([500, 150, 840, 490], fill=(250, 220, 190), outline=(20, 20, 20), width=14)
+            b = io.BytesIO()
+            img.save(b, "JPEG")
+            return b.getvalue()
+
+    monkeypatch.setattr(ai_images, "providers_in_order", lambda s: ["fake"])
+    monkeypatch.setattr(ai_images, "generator_for", lambda s, p: Gen())
+    with SessionLocal() as db:
+        sid = own_essay.create(db, CHIBI_ESSAY, title="Xe điện cỡ nhỏ: ai nên mua?", style="giai_thich", resume=False)["story_id"]
+    try:
+        out = run_pipeline(sid, Providers(), stop_at="RENDERING")
+        assert out["state"] == "RENDERING", out
+        with SessionLocal() as db:
+            scenes = list(db.query(Scene).filter(Scene.story_id == sid).order_by(Scene.idx))
+            kinds = [sc.visual_type for sc in scenes]
+            cart = [sc for sc in scenes if sc.visual_type == "cartoon"]
+            assert cart, kinds
+            assert len(cart) <= round(ex.CARTOON_RATIO * len(scenes))
+            assert all(sc.payload["bg"]["kind"] == "image" and Path(sc.payload["bg"]["path"]).exists() for sc in cart)
+            assert len({sc.payload["bg"]["path"] for sc in cart}) == len(cart)  # mỗi cảnh một tranh riêng
+            for sc in cart:  # không liền slide
+                assert not any(abs(sc.idx - o.idx) < 2 for o in scenes if o.visual_type.startswith("slide_"))
+            chibi_paths = {sc.payload["bg"]["path"] for sc in cart}
+            assert not any(sc.payload.get("bg", {}).get("path") in chibi_paths for sc in scenes if sc.visual_type != "cartoon")
+        assert len([p for p in prompts if "chibi" in p]) >= len(cart)  # tranh chibi có phong cách hoạt hình riêng
+    finally:
+        with SessionLocal() as db:
+            db.execute(Story.__table__.update().where(Story.id == sid).values(created_at=now() - timedelta(days=3)))
+            db.commit()

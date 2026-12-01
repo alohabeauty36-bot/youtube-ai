@@ -6,10 +6,10 @@ import { StoryHeader, useStory } from "@/components/story";
 
 const COLORS: Record<string, string> = { title: "#2ecc71", broll: "#5d6d7e", keypoint: "#2980b9", stat: "#16a085", fact: "#3498db",
   question: "#1abc9c", formula: "#9b59b6", timeline: "#f1c40f", pros_cons: "#e67e22", credits: "#95a5a6",
-  slide_section: "#c0392b", slide_bullets: "#e74c3c", slide_compare: "#d35400", slide_icons: "#f39c12", slide_stat: "#27ae60", end_screen: "#7f8c8d" };
+  slide_section: "#c0392b", slide_bullets: "#e74c3c", slide_compare: "#d35400", slide_icons: "#f39c12", slide_stat: "#27ae60", end_screen: "#7f8c8d", cartoon: "#8e44ad" };
 const LABEL: Record<string, string> = { title: "mở đầu", broll: "video nền", keypoint: "chữ nhấn", stat: "số liệu", fact: "dữ kiện",
   question: "câu hỏi", formula: "phép tính", timeline: "mốc thời gian", pros_cons: "lợi/rủi ro", credits: "nguồn",
-  slide_section: "thẻ chia đoạn", slide_bullets: "slide danh sách", slide_compare: "slide so sánh", slide_icons: "slide icon", slide_stat: "slide số liệu", end_screen: "màn kết" };
+  slide_section: "thẻ chia đoạn", slide_bullets: "slide danh sách", slide_compare: "slide so sánh", slide_icons: "slide icon", slide_stat: "slide số liệu", end_screen: "màn kết", cartoon: "hoạt hình chibi" };
 
 function Media() {
   const { data: s, error, reload } = useStory();

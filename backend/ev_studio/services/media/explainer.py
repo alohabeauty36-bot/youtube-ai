@@ -712,3 +712,116 @@ thay hình bằng slide đồ họa; cảnh khác KHÔNG có trường slide. D�
   icons = [icon phía trái, icon phía phải].
 - icons: 2–4 khái niệm → items là nhãn ≤ 5 từ, icons là tên icon tương ứng lấy trong "icons_available".
 Chữ trên slide chỉ TÓM lời đọc của chính cảnh đó, KHÔNG thêm số liệu không có trong lời đọc."""
+
+
+# ------------------------------------------------------------------ cảnh HOẠT HÌNH CHIBI (phần 3 + 5, chủ kênh 01/12/2026 19:57)
+# ~15% số cảnh là tranh hoạt hình 2D phẳng (nhân vật chibi đầu to, viền đậm, màu phẳng) minh họa CON NGƯỜI và TÌNH HUỐNG
+# trong lời đọc (người mua phân vân, chủ xe sạc ở nhà, gia đình đi chơi…) — như các cảnh hoạt hình xen giữa ảnh thật trong
+# video mẫu. Tranh tạo bằng AI (Cloudflare miễn phí → fal.ai), luôn dán nhãn "Ảnh minh họa AI".
+
+CARTOON_RATIO = 0.15
+CARTOON_STYLE = (
+    "flat 2D cartoon illustration for a YouTube explainer video, cute chibi characters with big round heads and simple "
+    "friendly faces, thick dark outlines, flat solid colors, no gradients, minimal shading, simple clean background, "
+    "Vietnamese everyday setting, wide 16:9 composition. No text, no letters, no numbers, no logos, no brand names, "
+    "no license plates, no watermark, no real people")
+
+# nhân vật / tình huống trong lời đọc (không dấu) → mô tả tranh tiếng Anh
+PERSONAS: list[tuple[tuple[str, ...], str]] = [
+    (("nguoi mua", "khach hang", "nguoi tieu dung", "mua xe"), "a young Vietnamese buyer comparing cars in a showroom"),
+    (("chu xe", "nguoi dung xe", "tai xe", "nguoi lai"), "a car owner standing proudly next to a small electric car"),
+    (("gia dinh", "vo chong", "con cai", "bo me", "ong ba"), "a small Vietnamese family loading bags into their car"),
+    (("ky thuat vien", "tho sua", "bao duong", "sua chua"), "a mechanic in overalls checking a car battery in a garage"),
+    (("cong nhan", "nha may", "day chuyen"), "factory workers in helmets assembling a car on a production line"),
+    (("nhan vien ban hang", "dai ly", "tu van"), "a friendly salesperson explaining a car to a customer"),
+    (("doanh nghiep", "lanh dao", "giam doc", "hang xe"), "business people shaking hands in a modern office"),
+    (("sinh vien", "nguoi tre", "gioi tre"), "young people chatting about cars on a city sidewalk"),
+    (("hang xom", "ban be", "dong nghiep"), "neighbors chatting in front of their houses next to a parked car"),
+    (("nguoi dan", "cong dong", "nguoi viet"), "people riding scooters and driving cars on a busy Vietnamese street"),
+]
+SETTINGS = [
+    (("tram sac", "sac"), "at an electric car charging station"),
+    (("tai nha", "nha rieng", "chung cu", "can ho"), "at home in the evening"),
+    (("ket xe", "un tac", "gio cao diem"), "in a traffic jam"),
+    (("duong dai", "di xa", "cao toc", "du lich"), "on a highway road trip"),
+    (("mua mua", "ngap", "mua lon"), "on a rainy flooded street"),
+]
+MOODS = [
+    (("lo lang", "lo ngai", "so", "bat an", "nguy co"), "looking worried"),
+    (("phan van", "dan do", "can nhac", "boi roi", "lieu"), "looking thoughtful and unsure"),
+    (("vui", "hai long", "thich", "tiet kiem"), "smiling happily"),
+    (("bat ngo", "khong ngo", "soc"), "looking surprised"),
+    (("buc", "that vong", "hoi han", "tuc"), "looking frustrated"),
+]
+
+
+def _has(t: str, kws: tuple[str, ...]) -> bool:
+    return any(re.search(rf"\b{re.escape(k)}\b", t) for k in kws)
+
+
+def cartoon_moment(text: str) -> str | None:
+    """Lời đọc nói về con người / tình huống → mô tả tranh hoạt hình (tiếng Anh); không có → None."""
+    t = strip_accents(text or "")
+    who = next((p for kws, p in PERSONAS if _has(t, kws)), None)
+    if not who:
+        return None
+    where = next((p for kws, p in SETTINGS if _has(t, kws)), "")
+    mood = next((p for kws, p in MOODS if _has(t, kws)), "")
+    return ", ".join(x for x in (who, mood, where) if x)
+
+
+def cartoon_prompt(base: str) -> str:
+    from .ai_images import NEGATIVE_FACTS
+
+    b = NEGATIVE_FACTS.sub("", base or "a Vietnamese family next to their small electric car")
+    b = re.sub(r"\d", "", b)
+    b = re.sub(r"\b(photo|photograph|photorealistic|realistic|cinematic|footage|video|stock)\b", "", b, flags=re.I)
+    b = re.sub(r"\s+", " ", b).strip(" ,.")
+    return f"{b}. {CARTOON_STYLE}"[:1500]
+
+
+def plan_cartoons(scenes: list[dict], plan: dict[int, dict], total: float, slides: dict[int, dict], limit: int,
+                  reserved: set[int] | None = None) -> dict[int, str]:
+    """Cảnh nào thành tranh hoạt hình: {idx: mô tả tranh}. ~15% số cảnh (tối đa `limit`), không liền slide / tranh khác,
+    không cảnh đầu/cuối; Claude đề xuất (plan[idx]['cartoon'] + image_prompt_en) trước, thiếu thì tự dò nhân vật."""
+    n = len(scenes)
+    reserved = reserved or set()
+    budget = min(max(0, int(limit)), round(CARTOON_RATIO * n))
+    if n < 6 or budget <= 0:
+        return {}
+    by_idx = {s["idx"]: s for s in scenes}
+    first, last = scenes[0]["idx"], scenes[-1]["idx"]
+    out: dict[int, str] = {}
+
+    def free(i: int) -> bool:
+        s = by_idx[i]
+        return (i not in reserved and i not in (first, last) and s["end"] - s["start"] >= 3.0
+                and all(abs(i - j) >= 2 for j in [*slides, *out]))
+
+    cands: dict[int, tuple[str, bool]] = {}
+    for s in scenes:
+        p = plan.get(s["idx"]) or {}
+        if p.get("cartoon") and p.get("image_prompt_en"):
+            cands[s["idx"]] = (p["image_prompt_en"], True)
+        else:
+            m = cartoon_moment(s["text"])
+            if m:
+                cands[s["idx"]] = (m, False)
+    win = max(1.0, total) / budget
+    used_prompts: set[str] = set()
+    for k in range(budget):
+        t = win * (k + 0.5)
+        pool = [(i, c) for i, c in cands.items() if abs(by_idx[i]["start"] - t) <= win * 0.75 and free(i)
+                and c[0] not in used_prompts]
+        if not pool:
+            continue
+        i, (prompt, _) = min(pool, key=lambda x: abs(by_idx[x[0]]["start"] - t) + (0 if x[1][1] else win * 0.3))
+        out[i] = prompt
+        used_prompts.add(prompt)
+    return dict(sorted(out.items()))
+
+
+CARTOON_NOTE = """
+- cartoon: true cho khoảng 15% số cảnh (không trùng / liền cảnh có slide) mà lời đọc nói về CON NGƯỜI hoặc TÌNH HUỐNG đời
+  thường (người mua phân vân ở showroom, chủ xe sạc ở nhà, gia đình đi chơi, kỹ thuật viên kiểm tra pin…). Cảnh đó vẽ thành
+  tranh hoạt hình chibi 2D phẳng: image_prompt_en tả nhân vật (người Việt, không người thật), hành động, cảm xúc, bối cảnh."""

@@ -242,6 +242,10 @@ FIELDS: list[ConfigField] = [
                 "video tự dùng tư liệu. giai_thich: kiểu VIDEO GIẢI THÍCH — video tư liệu xen slide đồ họa phẳng (khoảng 1/4 số cảnh): "
                 "thẻ chia đoạn '#2. …', danh sách ô đỏ trên nền lưới, so sánh hai phía và icon tròn trên nền giấy, số liệu đếm lên, "
                 "màn kết có ô Video tiếp theo + nút Đăng ký. Chọn riêng cho từng video được ở trang Dán bài luận / Claude web."),
+    ConfigField("explainer_cartoons_per_video", "Giải thích: số tranh hoạt hình chibi mỗi video", "ai_images", "int",
+                help="Video kiểu giải thích: khoảng 15% số cảnh nói về con người / tình huống (người mua phân vân, chủ xe sạc ở "
+                     "nhà, gia đình đi chơi…) được vẽ thành tranh hoạt hình 2D phẳng nhân vật chibi bằng AI. Mặc định tối đa 24 "
+                     "tranh/video (Cloudflare miễn phí ~150 ảnh/ngày, vượt thì fal.ai ~0,003 USD/ảnh). 0 = tắt."),
     ConfigField("light_leaks", "Chuyển cảnh lóe sáng", "ai_images", "select", ("auto", "bat", "tat"),
                 "Vệt sáng ấm lướt qua khung hình đúng lúc chuyển cảnh (như video mẫu kiểu giải thích): vào/ra thẻ chia đoạn, vào "
                 "màn kết, sau cảnh mở đầu và khoảng 1/5 các cắt cảnh khác. auto (mặc định): chỉ video kiểu giải thích; bat: mọi "
