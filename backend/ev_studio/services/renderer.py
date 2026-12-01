@@ -63,7 +63,7 @@ def _zoompan(motion: str, frames: int, fps: int, per_frame: bool = False) -> str
             f"zoompan=z='{z}':x='{x}':y='{y}':d={1 if per_frame else n}:s=1920x1080:fps={fps}")
 
 
-def render_layered_clip(bg: dict, overlay: Path | None, duration: float, out: Path, fps: int) -> Path:
+def render_layered_clip(bg: dict, overlay: Path | None, duration: float, out: Path, fps: int, leaks: dict | None = None) -> Path:
     """Một cảnh = nền chuyển động (video B-roll / ảnh Ken Burns / đồ họa Ken Burns) + lớp phủ RGBA trượt vào.
     bg = {"kind": "video"|"image"|"graphic", "path": str, "offset": giây, "motion": ..., "dim": 0..1}"""
     frames = max(1, round(duration * fps))
@@ -115,6 +115,15 @@ def render_layered_clip(bg: dict, overlay: Path | None, duration: float, out: Pa
         outmap = "[v]"
     else:
         outmap = "[bg]"
+    if leaks:  # chuyển cảnh lóe sáng (media/transitions.py): vệt sáng sáng dần cuối cảnh / tắt dần đầu cảnh
+        from .media import transitions
+
+        n_inputs = sum(1 for a in cmd if a == "-i")
+        lf, last, extra = transitions.filters(leaks, duration, outmap.strip("[]"), n_inputs)
+        if lf:
+            cmd += extra
+            vf += ";" + lf + f";[{last}]format=yuv420p[vl]"
+            outmap = "[vl]"
     tmp = out.with_suffix(".tmp.mp4")
     _run(cmd + ["-filter_complex", vf, "-map", outmap, "-frames:v", str(frames), "-r", str(fps), "-an",
                 "-c:v", "libx264", "-preset", "ultrafast", "-crf", "18", str(tmp)])

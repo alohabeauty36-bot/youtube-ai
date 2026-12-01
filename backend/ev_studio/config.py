@@ -193,6 +193,8 @@ class Settings(BaseSettings):
     # Kiểu hình của video (chủ kênh 01/12/2026): stock = video/ảnh tư liệu; hoat_hinh = tranh vẽ tay AI cùng phong cách
     # giai_thich (01/12/2026): video tư liệu xen slide đồ họa phẳng kiểu video giải thích (≈1/4 số cảnh)
     visual_style: Literal["stock", "hoat_hinh", "giai_thich"] = "stock"
+    # chuyển cảnh lóe sáng (light leak): auto = chỉ video kiểu giải thích; bat = mọi video; tat = cắt thẳng
+    light_leaks: Literal["auto", "bat", "tat"] = "auto"
     illustration_images_per_video: int = 48  # 3 video/ngày × 48 ≈ 144 < 150 ảnh miễn phí/ngày của Cloudflare
     illustration_style_prompt: str = ""  # trống = phong cách vẽ tay mặc định (services/media/illustration.py)  # 3 video/ngày × 20 = 60 ảnh, dưới mức miễn phí ~150 ảnh/ngày của Cloudflare
     cloudflare_account_id: str = ""

@@ -242,6 +242,10 @@ FIELDS: list[ConfigField] = [
                 "video tự dùng tư liệu. giai_thich: kiểu VIDEO GIẢI THÍCH — video tư liệu xen slide đồ họa phẳng (khoảng 1/4 số cảnh): "
                 "thẻ chia đoạn '#2. …', danh sách ô đỏ trên nền lưới, so sánh hai phía và icon tròn trên nền giấy, số liệu đếm lên, "
                 "màn kết có ô Video tiếp theo + nút Đăng ký. Chọn riêng cho từng video được ở trang Dán bài luận / Claude web."),
+    ConfigField("light_leaks", "Chuyển cảnh lóe sáng", "ai_images", "select", ("auto", "bat", "tat"),
+                "Vệt sáng ấm lướt qua khung hình đúng lúc chuyển cảnh (như video mẫu kiểu giải thích): vào/ra thẻ chia đoạn, vào "
+                "màn kết, sau cảnh mở đầu và khoảng 1/5 các cắt cảnh khác. auto (mặc định): chỉ video kiểu giải thích; bat: mọi "
+                "video; tat: cắt cảnh thẳng."),
     ConfigField("illustration_images_per_video", "Hoạt hình: số tranh mỗi video", "ai_images", "int",
                 help="Mặc định 48 (≈ 1 tranh / 20 giây với video 17 phút; 3 video/ngày vừa hạn mức miễn phí Cloudflare). "
                      "Nhiều tranh hơn = đổi hình nhanh hơn nhưng có thể vượt hạn mức miễn phí và tính tiền fal.ai."),

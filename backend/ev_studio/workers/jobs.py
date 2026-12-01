@@ -912,13 +912,19 @@ def render_job(session: Session, story: Story, p: Providers) -> dict:
     clips_dir = d / "clips"
     clips_dir.mkdir(parents=True, exist_ok=True)
     clips = []
-    for sc in scenes:
+    from ..services.media import transitions
+
+    durs = [sc.end_seconds - sc.start_seconds for sc in scenes]
+    cuts = (transitions.plan_cuts([sc.visual_type for sc in scenes], durs, story.id)
+            if transitions.enabled_for(_style(story), s) else {})
+    for k, sc in enumerate(scenes):
         clip = clips_dir / f"clip_{sc.idx:03d}.mp4"
         if not clip.exists():
             bg = (sc.payload or {}).get("bg")
             if bg:
                 ov = sc.payload.get("overlay")
-                renderer.render_layered_clip(bg, Path(ov) if ov else None, sc.end_seconds - sc.start_seconds, clip, s.render_fps)
+                renderer.render_layered_clip(bg, Path(ov) if ov else None, sc.end_seconds - sc.start_seconds, clip, s.render_fps,
+                                             leaks=transitions.leaks_for(k, cuts, durs) or None)
             else:  # cảnh dựng bằng phiên bản cũ
                 renderer.render_scene_clip(Path(sc.image_path), sc.end_seconds - sc.start_seconds, clip,
                                            ken_burns=True, fps=s.render_fps)
@@ -938,7 +944,7 @@ def render_job(session: Session, story: Story, p: Providers) -> dict:
     session.add(r)
     session.flush()
     story.current_render_id = r.id
-    return {"render_id": r.id, "path": str(final), "music": bool(music)}
+    return {"render_id": r.id, "path": str(final), "music": bool(music), "light_leaks": len(cuts)}
 
 
 # ------------------------------------------------------------------ 9. SEO + thumbnail
