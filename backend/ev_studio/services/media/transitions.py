@@ -23,7 +23,7 @@ OUT_D, IN_D = 0.3, 0.5         # giây sáng dần cuối cảnh trước / tắ
 VARIANTS = 4
 MODES = ("auto", "bat", "tat")  # auto = chỉ video kiểu giải thích
 EVERY = 5                       # cắt cảnh thường: khoảng 1/5 có lóe
-ALWAYS_INTO = ("slide_section", "end_screen")
+ALWAYS_INTO = ("slide_section", "end_screen", "flag")
 
 # bảng màu mỗi biến thể: (màu các đốm sáng), màu phủ nền
 PALETTES = [

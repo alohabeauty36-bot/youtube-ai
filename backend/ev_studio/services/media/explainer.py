@@ -444,7 +444,7 @@ def slide_end(path: Path, brand: str, credit_line: str = "", demo: bool = False)
         lay.add(b, "pop", 1.3)
     if credit_line:
         c, d = lay.canvas()
-        for i, ln in enumerate(wrap(d, credit_line, _font("label", 22), W - 340)[:2]):
+        for i, ln in enumerate(wrap(d, credit_line, _font("label", 22), 1180)[:2]):  # chừa góc phải cho linh vật
             d.text((170, 670 + i * 32), ln, font=_font("label", 22), fill=(150, 150, 160))
         lay.add(c, "fade", 0.6)
     return lay.save()
@@ -579,7 +579,7 @@ def detect_icons(text: str) -> dict | None:
                 label = ICONS[name][3]
             found.append((name, label))
             used.add(name)
-            i += n
+            i += max(n, len(chunk))  # chữ đã vào nhãn không dò lại (tránh "Xe sạc" rồi "Sạc điện")
         else:
             i += 1
     if len(found) < 2:

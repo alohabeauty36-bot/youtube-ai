@@ -28,7 +28,7 @@ GOOD_SCORE = 70
 ANGLES = ("close up", "aerial view", "at night", "wide shot", "detail", "people", "slow motion", "time lapse", "interior",
           "sunset")
 SPECIAL = ("formula", "timeline", "pros_cons", "credits", "slide_bullets", "slide_compare", "slide_icons", "slide_stat",
-           "end_screen")  # slide đồ họa toàn màn hình: không tính vào độ đa dạng tư liệu
+           "end_screen", "flag")  # slide đồ họa / cờ bay toàn màn hình: không tính vào độ đa dạng tư liệu
 
 
 # ------------------------------------------------------------------ 1. từ khoá

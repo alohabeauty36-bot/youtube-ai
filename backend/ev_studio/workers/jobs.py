@@ -661,10 +661,15 @@ def storyboard_job(session: Session, story: Story, p: Providers) -> dict:
     # Kiểu GIẢI THÍCH: ~1/4 số cảnh thành slide đồ họa (thẻ chia đoạn, danh sách, so sánh, icon), số liệu & màn kết dạng slide
     explain = _style(story) == "giai_thich"
     slides: dict[int, dict] = {}
+    flag_plan: dict[int, str] = {}
     if explain:
         from ..services.media import explainer as ex
 
         slides, _ = _explainer_plan(sv, scenes, segs, total, plan, claim_info, bool(news.effective_to or news.effective_from))
+        from ..services.media import flags as fl
+
+        # cờ bay khi lời đọc chuyển sang một quốc gia (lần nhắc đầu), không trùng / liền slide và tranh chibi
+        flag_plan = fl.plan_flags(_slide_inputs(scenes, segs), set(slides) | set(chibi_q))
     sec_no = 0
     uses: dict[str, int] = {}
     last_seen: dict[str, int] = {}
@@ -753,9 +758,18 @@ def storyboard_job(session: Session, story: Story, p: Providers) -> dict:
         else:
             drawn = None
             chibi = None
-            if explain and not slide and kind in ("broll", "keypoint", "question") and sc.idx in chibi_q:
+            flag_clip = None
+            if explain and not slide and kind in ("broll", "keypoint", "question") and sc.idx in flag_plan:
+                flag_clip = fl.flag_loop(flag_plan[sc.idx])
+            if explain and not slide and flag_clip is None and kind in ("broll", "keypoint", "question") and sc.idx in chibi_q:
                 chibi = next((chibi_assets[i] for i in by_query.get(chibi_q[sc.idx], []) if i in chibi_assets), None)
-            if chibi is not None:  # tranh hoạt hình chibi: đứng yên gần như hoàn toàn, chỉ phóng rất chậm
+            if flag_clip is not None:  # cờ bay toàn màn hình (clip lặp liền mạch)
+                bg = {"kind": "video", "path": str(flag_clip), "offset": 0.0, "motion": "zoom_in"}
+                kind = "flag"
+                with_footage += 1
+                chibi = drawn = {"id": f"flag_{flag_plan[sc.idx]}"}  # bỏ qua nhánh chọn tư liệu bên dưới
+                sc.payload["country"] = flag_plan[sc.idx]
+            elif chibi is not None:  # tranh hoạt hình chibi: đứng yên gần như hoàn toàn, chỉ phóng rất chậm
                 bg_asset = chibi
                 uses[chibi["id"]] = uses.get(chibi["id"], 0) + 1
                 last_seen[chibi["id"]] = sc.idx
@@ -827,6 +841,8 @@ def storyboard_job(session: Session, story: Story, p: Providers) -> dict:
                 overlay = graphics.overlay_keypoint(ov_path, caption, "Điểm chính", brand, demo)
             else:
                 overlay = graphics.overlay_clean(ov_path, brand, demo)
+        if kind == "flag" and overlay is not None:  # tên nước góc trên trái
+            graphics.add_source(overlay, fl.label(sc.payload["country"]))
         if overlay is not None and bg_asset is not None and (bg_asset.get("ai") or bg_asset.get("illustration")):
             graphics.add_tag(overlay, "Ảnh minh họa AI" if bg_asset.get("ai") else "Ảnh minh họa")
         badge = vv.source_badge(sc.text, publishers) if kind in ("broll", "keypoint", "question") else None
@@ -882,6 +898,8 @@ def _place_mascot(scene_rows: list, rows: list[dict]) -> int:
     if ms.choice() == "tat":
         return 0
     plan = ms.plan_scenes(rows)
+    if rows and rows[-1]["kind"] == "end_screen":  # màn kết: linh vật đứng cạnh thẻ Đăng ký, chỉ tay về ô video tiếp theo
+        plan[rows[-1]["idx"]] = "point"
     n = 0
     for sc_row in scene_rows:
         pose = plan.get(sc_row.idx)
