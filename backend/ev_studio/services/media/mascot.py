@@ -341,6 +341,34 @@ def filters(m: dict, duration: float, base: str, first_input: int, fps: int) -> 
 
 COMMENT_H, COMMENT_X = 860, 1880  # cảnh bình luận: linh vật lớn bên phải
 
+THUMB_POSES = {"A": "surprised", "B": "point"}  # thumbnail A/B: ngạc nhiên / chỉ vào chữ
+
+
+def sticker(pose: str, height: int, settings=None, outline: int = 12) -> Image.Image | None:
+    """Linh vật dạng "sticker" cho thumbnail: cắt sát nhân vật, viền trắng dày + bóng đổ để nổi trên mọi nền."""
+    from PIL import ImageFilter
+
+    p = pose_image(pose, settings)
+    if p is None:
+        return None
+    im = Image.open(p).convert("RGBA")
+    box = im.getchannel("A").point(lambda v: 255 if v > 10 else 0).getbbox()
+    if not box:
+        return None
+    im = im.crop(box)
+    k = height / im.height
+    im = im.resize((max(1, int(im.width * k)), height), Image.LANCZOS)
+    pad = outline * 3
+    canvas = Image.new("RGBA", (im.width + 2 * pad, im.height + 2 * pad), (0, 0, 0, 0))
+    a = Image.new("L", canvas.size, 0)
+    a.paste(im.getchannel("A"), (pad, pad))
+    ring = a.filter(ImageFilter.MaxFilter(outline * 2 + 1))
+    shadow = ring.filter(ImageFilter.GaussianBlur(outline))
+    canvas.paste((0, 0, 0, 150), (outline // 2, outline), shadow)                 # bóng đổ
+    canvas.paste((255, 255, 255, 255), (0, 0), ring)                              # viền trắng
+    canvas.alpha_composite(im, (pad, pad))
+    return canvas
+
 
 def busy_ranges(scenes) -> list[tuple[float, float]]:
     """Khoảng thời gian có linh vật (để phụ đề chừa lề phải)."""

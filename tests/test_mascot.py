@@ -161,3 +161,22 @@ def test_comment_scene_plan_and_render(tmp_path):
     s = _settings(mascot="pin", artifacts_dir=tmp_path)
     big = ms.layer_for("talk", s, height=ms.COMMENT_H, x_right=ms.COMMENT_X)
     assert Image.open(big["path"]).height == ms.COMMENT_H and big["x"] < 1300
+
+
+def test_thumbnail_sticker(tmp_path):
+    from ev_studio.services import thumbnail as th
+
+    s = _settings(mascot="pin", artifacts_dir=tmp_path)
+    st = ms.sticker("surprised", 560, s)
+    a = np.asarray(st)
+    assert st.height > 560 and a[..., 3].max() == 255 and a[0, 0, 3] == 0
+    assert (a[..., :3][a[..., 3] == 255] == 255).all(axis=-1).mean() > 0.05  # có viền trắng
+    assert ms.sticker("surprised", 560, _settings(mascot="tat")) is None
+    bg = tmp_path / "bg.jpg"
+    Image.new("RGB", (1280, 720), (20, 30, 50)).save(bg)
+    plain = np.asarray(Image.open(th.make_thumbnail(tmp_path / "p.jpg", "", bg, "A", headline="XE NHỎ: MUA HAY ĐỢI?",
+                                                    highlight="MUA", ai_label=True)))
+    with_m = np.asarray(Image.open(th.make_thumbnail(tmp_path / "m.jpg", "", bg, "A", headline="XE NHỎ: MUA HAY ĐỢI?",
+                                                     highlight="MUA", ai_label=True, mascot=st)))
+    assert with_m[300:700, 1000:1260].std(axis=(0, 1)).max() > plain[300:700, 1000:1260].std(axis=(0, 1)).max() + 20
+    assert with_m[675:700, 20:200].std(axis=(0, 1)).max() > 20  # nhãn "Ảnh minh họa AI" chuyển sang góc trái

@@ -703,8 +703,11 @@ def thumbnail_preview(body: ThumbPreviewIn = Body(default=ThumbPreviewIn()), db:
     out = s.artifacts_dir / "_thumb_test"
     bg, note = th.ai_background(brief, s.artifacts_dir / "_ai_cache", db, None, seed=int(_t.time()) % 100000)
     brand = s.channel_brand or "Vựa Tin 365"
+    from ..services.media import mascot as ms
+
+    stick = {v: ms.sticker(pose, 560) for v, pose in ms.THUMB_POSES.items()} if ms.choice() != "tat" else {}
     for v in ("A", "B"):
-        th.make_thumbnail(out / f"preview_{v}.jpg", body.title, bg, v, False, False, headline=brief["headline"],
+        th.make_thumbnail(out / f"preview_{v}.jpg", body.title, bg, v, False, False, mascot=stick.get(v), headline=brief["headline"],
                           highlight=brief["highlight"], brand=brand, ai_label=bool(bg))
     tok = sign_link("media", "thumb-test", 3600)
     stamp = int(_t.time())

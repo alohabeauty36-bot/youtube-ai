@@ -263,13 +263,14 @@ def _shade(img: Image.Image, text_w: int) -> Image.Image:
 
 def make_thumbnail(out: Path, title: str, photo: Path | None, variant: str = "A", demo: bool = False,
                    illustration: bool = False, *, headline: str | None = None, highlight: str | None = None,
-                   brand: str = "", ai_label: bool = False) -> Path:
+                   brand: str = "", ai_label: bool = False, mascot: Image.Image | None = None) -> Path:
+    """mascot: ảnh sticker linh vật (media/mascot.sticker) đặt góc dưới phải; chữ thu hẹp lại để không bị che."""
     hl = (headline or thumb_text(title)).upper()
     hi = {w.strip("?!.,:") for w in (highlight or "").upper().split()}  # từ (hoặc cụm từ) tô màu
     lines = _lines(hl)
     img = _background(photo)
     d = ImageDraw.Draw(img)
-    f = _fit(d, lines, 780, 500)
+    f = _fit(d, lines, 690 if mascot is not None else 780, 500)
     text_w = int(max(d.textlength(ln, font=f) for ln in lines))
     img = _shade(img, text_w)
     d = ImageDraw.Draw(img)
@@ -302,12 +303,16 @@ def make_thumbnail(out: Path, title: str, photo: Path | None, variant: str = "A"
         d.rounded_rectangle([x0 - 8, 30, x0 + bw + 22, 82], 12, fill=(0, 0, 0))
         d.rectangle([x0 - 8, 30, x0 - 2, 82], fill=ACCENT)
         d.text((x0 + 8, 38), brand, font=bf, fill=FG)
+    if mascot is not None:  # linh vật góc dưới phải, chân khuất dưới mép
+        img.paste(mascot, (TW - mascot.width + 6, TH - mascot.height + int(mascot.height * 0.1)), mascot)
+        d = ImageDraw.Draw(img)
     if ai_label or illustration:
         tag = "Ảnh minh họa AI" if ai_label else "Ảnh minh họa"
         tf = font(24, True)
         tw = d.textlength(tag, font=tf)
-        d.rounded_rectangle([TW - tw - 44, TH - 52, TW - 20, TH - 18], 8, fill=(0, 0, 0))
-        d.text((TW - tw - 32, TH - 49), tag, font=tf, fill=FG)
+        tx = 20 if mascot is not None else TW - tw - 44  # có linh vật bên phải → nhãn sang góc trái
+        d.rounded_rectangle([tx, TH - 52, tx + tw + 24, TH - 18], 8, fill=(0, 0, 0))
+        d.text((tx + 12, TH - 49), tag, font=tf, fill=FG)
     if demo:
         d.rounded_rectangle([TW - 220, 24, TW - 24, 76], 10, fill=RED)
         d.text((TW - 200, 30), "DEMO", font=font(36, True), fill=FG)

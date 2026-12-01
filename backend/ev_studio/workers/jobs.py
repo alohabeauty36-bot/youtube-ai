@@ -1152,10 +1152,13 @@ def build_thumbnails(session: Session, story: Story, inp: dict, brief: dict, pre
     ai_bg, ai_note = thumbnail.ai_background(brief, s.artifacts_dir / "_ai_cache", session, story.id, seed=seed)
     common = dict(headline=brief["headline"], highlight=brief["highlight"], brand=inp["brand"])
     bg_a, bg_b = (ai_bg or photo), (photo or ai_bg)
+    from ..services.media import mascot as ms
+
+    stick = {v: ms.sticker(pose, 560) for v, pose in ms.THUMB_POSES.items()} if ms.choice() != "tat" else {}
     t1 = thumbnail.make_thumbnail(d / f"{prefix}_A.jpg", "", bg_a, "A", story.is_demo, illus and not ai_bg,
-                                  ai_label=bool(ai_bg), **common)
+                                  ai_label=bool(ai_bg), mascot=stick.get("A"), **common)
     t2 = thumbnail.make_thumbnail(d / f"{prefix}_B.jpg", "", bg_b, "B", story.is_demo, illus and bg_b == photo,
-                                  ai_label=bool(ai_bg) and bg_b == ai_bg, **common)
+                                  ai_label=bool(ai_bg) and bg_b == ai_bg, mascot=stick.get("B"), **common)
     full = {**brief, "ai_background": str(ai_bg) if ai_bg else None, "ai_note": ai_note}
     (d / f"{prefix}_brief.json").write_text(_json.dumps(full, ensure_ascii=False, indent=1), encoding="utf-8")
     return [t1, t2], full
