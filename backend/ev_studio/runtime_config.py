@@ -251,6 +251,12 @@ FIELDS: list[ConfigField] = [
                 "máy theo lời đọc, tư thế theo nội dung (chỉ tay vào chữ nhấn, suy nghĩ khi đặt câu hỏi, ngạc nhiên). pin = Bé "
                 "Pin, phich = Phích (rô-bốt phích cắm), set = Sét (tia sét); rieng = ảnh nhân vật riêng của kênh (tải ở thẻ Linh "
                 "vật bên dưới). tat (mặc định) = không dùng. Áp dụng mọi kiểu video."),
+    ConfigField("sound_effects", "Hiệu ứng âm thanh khớp hình", "ai_images", "select", ("auto", "bat", "tat"),
+                "Tiếng \"vút\" khi lóe sáng chuyển cảnh, \"bóp\" khi icon bật lên, \"tích\" khi số đếm, \"bùm\" trầm ở thẻ chia đoạn, "
+                "\"boing\" khi linh vật trồi lên, tiếng tách + chuông ở nút Đăng ký. Âm thanh tự tổng hợp (không bản quyền), trộn nhỏ "
+                "dưới giọng đọc. auto (mặc định): chỉ video kiểu giải thích; bat: mọi video; tat: không dùng."),
+    ConfigField("sfx_volume_db", "Âm lượng hiệu ứng âm thanh (dB)", "ai_images", "float",
+                help="Mặc định -8 dB (so với mức chuẩn của từng tiếng). Nhỏ hơn, ví dụ -14, nếu thấy hiệu ứng lấn giọng đọc."),
     ConfigField("light_leaks", "Chuyển cảnh lóe sáng", "ai_images", "select", ("auto", "bat", "tat"),
                 "Vệt sáng ấm lướt qua khung hình đúng lúc chuyển cảnh (như video mẫu kiểu giải thích): vào/ra thẻ chia đoạn, vào "
                 "màn kết, sau cảnh mở đầu và khoảng 1/5 các cắt cảnh khác. auto (mặc định): chỉ video kiểu giải thích; bat: mọi "

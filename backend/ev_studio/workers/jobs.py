@@ -1077,8 +1077,16 @@ def render_job(session: Session, story: Story, p: Providers) -> dict:
     audio = Path(story_dir(story) / f"audio_v{sv.version}" / "narration.wav")
     music = _pick_music(story)
     (d / "music.json").write_text(json.dumps({"music": music, "volume_db": s.music_volume_db}, ensure_ascii=False), encoding="utf-8")
+    sfx_path, sfx_n = None, 0
+    from ..services.media import sfx as fx
+
+    if fx.enabled_for(_style(story), s):  # hiệu ứng âm thanh khớp hình (vút / bóp / tích / bùm / boing / chuông)
+        ev = fx.events(scenes, cuts, durs)
+        sfx_n = len(ev)
+        if ev:
+            sfx_path = fx.build_track(ev, scenes[-1].end_seconds if scenes else 0.0, d / "sfx.wav", s.sfx_volume_db)
     final = renderer.compose(clips, audio, ass, d / "final_1080p.mp4", d,
-                             music=Path(music["path"]) if music else None, music_db=s.music_volume_db)
+                             music=Path(music["path"]) if music else None, music_db=s.music_volume_db, sfx=sfx_path)
     prev = renderer.preview_360p(final, d / "preview_360p.mp4")
     r = Render(story_id=story.id, script_version_id=sv.id, path=str(final), preview_path=str(prev),
                subtitle_srt_path=str(srt), subtitle_ass_path=str(ass), audio_path=str(audio), sha256=file_sha256(final),
@@ -1086,7 +1094,7 @@ def render_job(session: Session, story: Story, p: Providers) -> dict:
     session.add(r)
     session.flush()
     story.current_render_id = r.id
-    return {"render_id": r.id, "path": str(final), "music": bool(music), "light_leaks": len(cuts)}
+    return {"render_id": r.id, "path": str(final), "music": bool(music), "light_leaks": len(cuts), "sound_effects": sfx_n}
 
 
 # ------------------------------------------------------------------ 9. SEO + thumbnail

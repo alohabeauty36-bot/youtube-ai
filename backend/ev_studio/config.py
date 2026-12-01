@@ -199,6 +199,9 @@ class Settings(BaseSettings):
     explainer_cartoons_per_video: int = 24
     # linh vật dẫn chuyện góc dưới phải (~10% cảnh): tat | pin | phich | set | rieng (ảnh PNG chủ kênh tải lên)
     mascot: Literal["tat", "pin", "phich", "set", "rieng"] = "tat"
+    # hiệu ứng âm thanh khớp hình: auto = chỉ video kiểu giải thích; bat = mọi video; tat = không
+    sound_effects: Literal["auto", "bat", "tat"] = "auto"
+    sfx_volume_db: float = -8.0
     illustration_images_per_video: int = 48  # 3 video/ngày × 48 ≈ 144 < 150 ảnh miễn phí/ngày của Cloudflare
     illustration_style_prompt: str = ""  # trống = phong cách vẽ tay mặc định (services/media/illustration.py)  # 3 video/ngày × 20 = 60 ảnh, dưới mức miễn phí ~150 ảnh/ngày của Cloudflare
     cloudflare_account_id: str = ""

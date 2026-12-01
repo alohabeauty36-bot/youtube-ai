@@ -220,7 +220,8 @@ def still_from_video(path: Path, at: float, out: Path) -> Path | None:
 
 
 def compose(scene_clips: list[Path], audio: Path, subtitles_ass: Path | None, out: Path, work: Path,
-            music: Path | None = None, music_db: float = -20.0) -> Path:
+            music: Path | None = None, music_db: float = -20.0, sfx: Path | None = None) -> Path:
+    """Ghép clip cảnh + giọng đọc (+ nhạc nền tự nhún khi có giọng) (+ rãnh hiệu ứng âm thanh) + phụ đề gắn cứng."""
     s = get_settings()
     work.mkdir(parents=True, exist_ok=True)
     lst = work / "concat.txt"
@@ -230,16 +231,24 @@ def compose(scene_clips: list[Path], audio: Path, subtitles_ass: Path | None, ou
         vf.append(f"subtitles='{_ff_escape(subtitles_ass)}':fontsdir='{_ff_escape(Path(s.font_path).parent)}'")
     tmp = out.with_suffix(".tmp.mp4")
     cmd = ["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(lst), "-i", str(audio)]
-    if music is not None:
-        # nhạc nền lặp lại, nhỏ hơn giọng music_db dB, tự "nhún" xuống thêm khi có giọng đọc (sidechain), chặn đỉnh -1 dB
-        gain = 10 ** (music_db / 20)
-        cmd += ["-stream_loop", "-1", "-i", str(music)]
-        fc = (f"[0:v]{','.join(vf)}[v];"
-              "[1:a]aformat=sample_rates=48000:channel_layouts=stereo,asplit=2[voice][key];"
-              f"[2:a]aformat=sample_rates=48000:channel_layouts=stereo,volume={gain:.4f}[m];"
-              "[m][key]sidechaincompress=threshold=0.03:ratio=6:attack=20:release=400[duck];"
-              "[voice][duck]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.89[a]")
-        cmd += ["-filter_complex", fc, "-map", "[v]", "-map", "[a]"]
+    if music is not None or sfx is not None:
+        fmt = "aformat=sample_rates=48000:channel_layouts=stereo"
+        parts = [f"[0:v]{','.join(vf)}[v]", f"[1:a]{fmt}" + (",asplit=2[voice][key]" if music is not None else "[voice]")]
+        mix, k = ["[voice]"], 2
+        if music is not None:
+            # nhạc nền lặp lại, nhỏ hơn giọng music_db dB, tự "nhún" xuống thêm khi có giọng đọc (sidechain)
+            gain = 10 ** (music_db / 20)
+            cmd += ["-stream_loop", "-1", "-i", str(music)]
+            parts += [f"[{k}:a]{fmt},volume={gain:.4f}[m]", "[m][key]sidechaincompress=threshold=0.03:ratio=6:attack=20:release=400[duck]"]
+            mix.append("[duck]")
+            k += 1
+        if sfx is not None:  # rãnh hiệu ứng âm thanh (media/sfx.py) đã đặt đúng thời điểm, dài bằng video
+            cmd += ["-i", str(sfx)]
+            parts.append(f"[{k}:a]{fmt}[fx]")
+            mix.append("[fx]")
+            k += 1
+        parts.append(f"{''.join(mix)}amix=inputs={len(mix)}:duration=first:normalize=0,alimiter=limit=0.89[a]")  # chặn đỉnh -1 dB
+        cmd += ["-filter_complex", ";".join(parts), "-map", "[v]", "-map", "[a]"]
     else:
         cmd += ["-map", "0:v:0", "-map", "1:a:0", "-vf", ",".join(vf)]
     _run(cmd + ["-c:v", "libx264", "-preset", s.render_preset, "-crf", "21", "-profile:v", "high", "-pix_fmt", "yuv420p",
