@@ -124,6 +124,7 @@ class ShotLLM(BaseModel):
     overlay_vi: str = ""
     image_prompt_en: str = ""
     claim_id: str | None = None
+    slide: dict | None = None  # chỉ video kiểu giải thích (media/explainer.py)
 
 
 class ShotPlanLLM(BaseModel):
@@ -240,14 +241,21 @@ def validate_llm_plan(raw: dict, scenes: list[dict], stat_claims: dict[str, dict
         ip = _clean(s.image_prompt_en)
         if not (ip.isascii() and 5 <= len(ip.split()) <= 45) or re.search(r"\d", ip):
             ip = ""
-        out.append({"idx": sc["idx"], "kind": kind, "query_en": q, "overlay_vi": ov, "claim_id": claim, "source": "llm",
-                    "image_prompt_en": ip})
+        row = {"idx": sc["idx"], "kind": kind, "query_en": q, "overlay_vi": ov, "claim_id": claim, "source": "llm",
+               "image_prompt_en": ip}
+        if s.slide:
+            from .media.explainer import validate_slide
+
+            sl = validate_slide(s.slide, sc["text"])
+            if sl:
+                row["slide"] = sl
+        out.append(row)
         recent.append(q)
     return out
 
 
 def plan_shots(scenes: list[dict], *, claims: list[dict], claim_map: list[dict], title: str, pillar: str,
-               brain: Any = None, story_id: str | None = None) -> list[dict]:
+               brain: Any = None, story_id: str | None = None, explainer: bool = False) -> list[dict]:
     """scenes: [{idx, text, start, end}]. claims: claim đã xác minh [{claim_key, text, value, unit}]."""
     excerpts = {e["claim_id"]: strip_accents(e.get("relevant_script_excerpt") or "")[:50] for e in claim_map}
     stat_claims = {c["claim_key"]: {**c, "_excerpt": excerpts.get(c["claim_key"], "")} for c in claims
@@ -261,13 +269,20 @@ def plan_shots(scenes: list[dict], *, claims: list[dict], claim_map: list[dict],
 
     subject = ({"main_visual_subject": {"example_queries": list(TOPICS[main][1][:6]), "must_show": list(TOPIC_TAGS[main][:5])}}
                if main is not None else {})
-    user = json.dumps({"title": title, "pillar": pillar, **subject,
+    extra = {}
+    system = SYSTEM
+    if explainer:  # video kiểu giải thích: Claude đề xuất luôn slide đồ họa cho ~1/4 số cảnh
+        from .media.explainer import ICONS, LLM_NOTE
+
+        system = SYSTEM + LLM_NOTE
+        extra = {"icons_available": {k: v[3] for k, v in ICONS.items()}}
+    user = json.dumps({"title": title, "pillar": pillar, **subject, **extra,
                        "claims": [{"claim_id": k, "text": v["text"], "value": v.get("value"), "unit": v.get("unit")}
                                   for k, v in stat_claims.items()],
                        "scenes": [{"idx": s["idx"], "seconds": round(s["end"] - s["start"], 1), "narration": s["text"]}
                                   for s in scenes]}, ensure_ascii=False)
     try:
-        res, _usage = brain.ask(Task("dao_dien", SYSTEM, user, lambda raw: validate_llm_plan(raw, scenes, stat_claims, main),
+        res, _usage = brain.ask(Task("dao_dien", system, user, lambda raw: validate_llm_plan(raw, scenes, stat_claims, main),
                                      None, query=title, story_id=story_id, max_tokens=9000))
         return diversify_queries(res)
     except Exception as e:  # noqa: BLE001 — hết ngân sách / lỗi mạng / sai schema: vẫn dựng được bằng từ điển

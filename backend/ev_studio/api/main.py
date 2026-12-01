@@ -784,7 +784,7 @@ class OwnEssayIn(BaseModel):
     title: str = Field("", max_length=100)
     topic: str = Field("", max_length=400)
     pillar: Literal["auto", "P1", "P2", "P3"] = "auto"
-    visual_style: Literal["auto", "stock", "hoat_hinh"] = "auto"  # auto = theo Thiết lập
+    visual_style: Literal["auto", "stock", "hoat_hinh", "giai_thich"] = "auto"  # auto = theo Thiết lập
 
 
 @app.get("/api/own-essay")
@@ -815,7 +815,7 @@ class TopicIn(BaseModel):
     notes: str = Field("", max_length=8000)
     pillar: Literal["auto", "P1", "P2", "P3"] = "auto"
     web_research: bool = True
-    visual_style: Literal["auto", "stock", "hoat_hinh"] = "auto"
+    visual_style: Literal["auto", "stock", "hoat_hinh", "giai_thich"] = "auto"
 
 
 @app.post("/api/claude-web/topic")

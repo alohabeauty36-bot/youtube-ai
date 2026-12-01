@@ -27,7 +27,8 @@ NEAR_BITS = 6  # dHash 64 bit: ≤ 6 bit khác nhau ≈ cùng một hình (cắt
 GOOD_SCORE = 70
 ANGLES = ("close up", "aerial view", "at night", "wide shot", "detail", "people", "slow motion", "time lapse", "interior",
           "sunset")
-SPECIAL = ("formula", "timeline", "pros_cons", "credits")
+SPECIAL = ("formula", "timeline", "pros_cons", "credits", "slide_bullets", "slide_compare", "slide_icons", "slide_stat",
+           "end_screen")  # slide đồ họa toàn màn hình: không tính vào độ đa dạng tư liệu
 
 
 # ------------------------------------------------------------------ 1. từ khoá

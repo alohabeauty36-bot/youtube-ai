@@ -86,6 +86,9 @@ def render_layered_clip(bg: dict, overlay: Path | None, duration: float, out: Pa
               f"[pp][sk]xfade=transition=wiperight:duration={draw:.2f}:offset=0.05[ps];"
               f"[ps][co]xfade=transition=fade:duration={col:.2f}:offset={0.2 + draw:.2f}[pc];"
               f"[pc]{_zoompan(bg.get('motion') or 'zoom_in', frames, fps, per_frame=True)},setsar=1{grade},format=yuv420p[bg]")
+    elif bg.get("motion") == "none":  # slide đồ họa (kiểu giải thích): nền đứng yên, chỉ chữ/icon chuyển động
+        inp = ["-loop", "1", "-framerate", str(fps), "-i", str(bg["path"])]
+        vf = f"[0:v]scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,setsar=1,fps={fps}{grade},format=yuv420p[bg]"
     else:
         inp = ["-i", str(bg["path"])]
         vf = f"[0:v]{_zoompan(bg.get('motion') or 'zoom_in', frames, fps)},setsar=1{grade},format=yuv420p[bg]"

@@ -42,8 +42,9 @@ function EssayToVideo() {
             <option value="P2">P2 — chủ xe, mẹo dùng</option><option value="P3">P3 — thị trường, chính sách</option>
           </select>
           <select value={style} onChange={e => setStyle(e.target.value)} style={{ width: "auto" }}>
-            <option value="auto">Hình: theo Thiết lập ({data?.visual_style === "hoat_hinh" ? "vẽ tay" : "tư liệu"})</option>
+            <option value="auto">Hình: theo Thiết lập ({data?.visual_style === "hoat_hinh" ? "vẽ tay" : data?.visual_style === "giai_thich" ? "giải thích" : "tư liệu"})</option>
             <option value="stock">Hình: video tư liệu</option><option value="hoat_hinh">Hình: 🎨 hoạt hình vẽ tay</option>
+            <option value="giai_thich">Hình: 📊 giải thích (tư liệu + slide)</option>
           </select>
         </div>
         <textarea value={essay} onChange={e => setEssay(e.target.value)} style={{ minHeight: 420, marginTop: 8 }}

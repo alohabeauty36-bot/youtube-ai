@@ -19,7 +19,7 @@ from PIL import Image, ImageFilter, ImageOps
 
 from ...config import get_settings
 
-STYLES = ("stock", "hoat_hinh")
+STYLES = ("stock", "hoat_hinh", "giai_thich")  # giai_thich: tư liệu + slide đồ họa (media/explainer.py)
 FLAG_PREFIX = "style:"
 DEFAULT_STYLE_PROMPT = (
     "hand-drawn cartoon illustration, clean confident ink outlines, flat soft watercolor colors, warm off-white paper texture, "

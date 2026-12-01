@@ -72,7 +72,7 @@ def create(session: Session, essay: str, *, title: str = "", topic: str = "", pi
     key = uid()
     n = NewsItem(title=topic[:500], url=f"bai-luan://{key}", canonical_url=f"bai-luan://{key}", publisher="Chủ kênh (bài luận có sẵn)",
                  published_at=now(), raw_excerpt="", article_hash=hashlib.sha256(f"bai-luan:{key}".encode()).hexdigest(),
-                 flags=[FLAG, topic_video.FLAG] + ([f"style:{style}"] if style in ("stock", "hoat_hinh") else []), pillar=pillar, score=100.0, score_reasons=["Bài luận chủ kênh tự viết"],
+                 flags=[FLAG, topic_video.FLAG] + ([f"style:{style}"] if style in ("stock", "hoat_hinh", "giai_thich") else []), pillar=pillar, score=100.0, score_reasons=["Bài luận chủ kênh tự viết"],
                  status="manual", supporting_sources=[], is_demo=s.is_demo)
     session.add(n)
     session.flush()

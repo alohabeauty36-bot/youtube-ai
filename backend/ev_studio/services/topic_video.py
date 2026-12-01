@@ -50,7 +50,7 @@ def create(session: Session, topic: str, *, notes: str = "", pillar: str | None 
     n = NewsItem(title=topic[:500], url=f"chu-de://{key}", canonical_url=f"chu-de://{key}", publisher="Chủ kênh (chủ đề tự nhập)",
                  published_at=now(), raw_excerpt=notes, article_hash=hashlib.sha256(f"chu-de:{key}".encode()).hexdigest(),
                  flags=[FLAG] + (["web_research"] if web_research else [])
-                 + ([f"style:{style}"] if style in ("stock", "hoat_hinh") else []), pillar=pillar, score=100.0,
+                 + ([f"style:{style}"] if style in ("stock", "hoat_hinh", "giai_thich") else []), pillar=pillar, score=100.0,
                  score_reasons=["Chủ đề chủ kênh tự nhập"], status="manual", supporting_sources=[], is_demo=s.is_demo)
     session.add(n)
     session.flush()

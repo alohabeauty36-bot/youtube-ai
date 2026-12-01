@@ -1,0 +1,3 @@
+Icon trong thư mục này được tạo từ Noto Color Emoji (Google), dùng theo Apache License 2.0:
+https://github.com/googlefonts/noto-emoji — https://www.apache.org/licenses/LICENSE-2.0
+Tạo lại bằng: python scripts/build_icons.py

@@ -403,6 +403,12 @@ def _scene_inputs(session: Session, story: Story) -> tuple[ScriptVersion, list[d
     return sv, segs, sv.actual_audio_seconds
 
 
+def _style(story: Story) -> str:
+    from ..services.media import illustration as il
+
+    return il.style_for(story)
+
+
 def _plan_path(story: Story, sv: ScriptVersion) -> Path:
     return story_dir(story) / f"shotplan_v{sv.version}.json"
 
@@ -430,7 +436,8 @@ def media_job(session: Session, story: Story, p: Providers) -> dict:
     plan = shotplan.plan_shots([{"idx": x.idx, "text": x.text, "start": x.start, "end": x.end} for x in scenes],
                                claims=verified, claim_map=sv.content.get("editorial_claim_map", []),
                                title=sv.content["title_options"][sv.content["selected_title_index"]]["title"],
-                               pillar=story.pillar, brain=brain, story_id=story.id)
+                               pillar=story.pillar, brain=brain, story_id=story.id,
+                               explainer=_style(story) == "giai_thich")
     queries: list[str] = []
     for sh in plan:
         if sh["query_en"] not in queries:
@@ -637,6 +644,16 @@ def storyboard_job(session: Session, story: Story, p: Providers) -> dict:
     excerpt_to_claim = [(strip_accents_(e["relevant_script_excerpt"])[:80], e["claim_id"])
                         for e in sv.content.get("editorial_claim_map", [])]
     used = {"claims": set(), "formula": False, "timeline": False, "pros_cons": False}
+    # Kiểu GIẢI THÍCH: ~1/4 số cảnh thành slide đồ họa (thẻ chia đoạn, danh sách, so sánh, icon), số liệu & màn kết dạng slide
+    explain = _style(story) == "giai_thich"
+    slides: dict[int, dict] = {}
+    if explain:
+        from ..services.media import explainer as ex
+
+        slides = ex.plan_slides(_slide_inputs(scenes, segs), plan, total,
+                                reserved=_reserved_scenes(scenes, plan, excerpt_to_claim, claim_info,
+                                                          bool(news.effective_to or news.effective_from)))
+    sec_no = 0
     uses: dict[str, int] = {}
     last_seen: dict[str, int] = {}
     stills: dict[str, Path] = {}
@@ -663,7 +680,38 @@ def storyboard_job(session: Session, story: Story, p: Providers) -> dict:
         ov_path = gdir / f"overlay_{sc.idx:03d}.png"
         bg_asset = None
         motion = renderer.MOTIONS[sc.idx % len(renderer.MOTIONS)]
-        if kind in ("formula", "timeline", "pros_cons", "credits"):  # đồ họa thông tin toàn màn hình, có Ken Burns nhẹ
+        slide = slides.get(sc.idx) if kind in ("broll", "keypoint", "question") else None
+        if explain and (kind == "credits" or (kind == "stat" and claim_id) or (slide and slide["type"] != "section")):
+            bg_asset = None
+            if kind == "credits":
+                credits = [a["credit"] for a in assets if a["credit"]]
+                line = ("Nguồn tin: " + ", ".join(publishers[:3]) + ". " if publishers else "") + \
+                    ("Ghi công hình ảnh: " + "; ".join(dict.fromkeys(credits)) if credits else "Ghi công hình ảnh, nhạc: xem mô tả video.")
+                overlay = ex.slide_end(ov_path, brand, line, demo)
+                kind, bgk = "end_screen", "end"
+            elif kind == "stat":
+                c = claims[claim_id]
+                src = src_by_id.get((c.source_ids or ["s1"])[0], {})
+                src_line = (src.get("publisher") or "") + (f" — {(src.get('published_at') or '')[:10]}" if src.get("published_at") else "")
+                overlay = ex.slide_stat(ov_path, str(c.value), c.unit or "", caption, src_line, ex.trend_of(sc.text), brand, demo)
+                kind, bgk = "slide_stat", "stat"
+            else:
+                t = slide["type"]
+                if t == "bullets":
+                    overlay = ex.slide_bullets(ov_path, slide.get("title", ""), slide["items"], brand, demo)
+                elif t == "compare":
+                    ics = list(slide.get("icons") or []) + [None, None]
+                    overlay = ex.slide_compare(ov_path, slide["title"], slide["items"], slide["right_title"], slide["right_items"],
+                                               brand, demo, reveal=round(min(2.5, max(1.0, 0.35 * (sc.end - sc.start))), 2),
+                                               icons=(ics[0], ics[1]))
+                else:
+                    overlay = ex.slide_icons(ov_path, list(zip(slide.get("icons") or [], slide["items"])), slide.get("title", ""),
+                                             brand, demo)
+                kind, bgk = f"slide_{t}", t
+                sc.payload["slide"] = slide
+            bg = {"kind": "graphic", "path": str(ex.background(ex.BG_OF[bgk])), "motion": "none"}
+            prev_bg_id = None
+        elif kind in ("formula", "timeline", "pros_cons", "credits"):  # đồ họa thông tin toàn màn hình, có Ken Burns nhẹ
             gpath = gdir / f"scene_{sc.idx:03d}.png"
             if kind == "formula":
                 graphics.formula_card(gpath, "Chi phí năng lượng mỗi tháng (ví dụ)",
@@ -728,7 +776,13 @@ def storyboard_job(session: Session, story: Story, p: Providers) -> dict:
             else:  # nền đồ họa: đổi tông theo cảnh (12 biến thể) để không lặp 5 hình
                 bg = {"kind": "graphic", "path": str(graphics.backdrop(gdir / f"backdrop_{sc.idx % 12}.png", sc.idx % 12)), "motion": motion}
             prev_bg_id = bg_asset["id"] if bg_asset is not None else None
-            if kind == "title":
+            if slide and slide["type"] == "section":  # thẻ chia đoạn "#2. …" trên video nền làm tối
+                sec_no += 1
+                overlay = ex.overlay_section(ov_path, sec_no, slide["title"], brand, demo)
+                bg["dim"] = 0.62
+                kind = "slide_section"
+                sc.payload["slide"] = slide
+            elif kind == "title":
                 overlay = graphics.overlay_title(ov_path, title, sv.content.get("main_angle", ""), f"{story.pillar} · Phân tích", brand, demo)
                 bg["dim"] = 0.2
             elif kind in ("fact", "stat") and claim_id:
@@ -789,6 +843,29 @@ def storyboard_job(session: Session, story: Story, p: Providers) -> dict:
     return {"scenes": len(scenes), "types": types, "with_footage": with_footage,
             "footage_ratio": round(with_footage / max(1, len(scenes)), 2), "planner": doc.get("planner"),
             "variety_score": rep["score"], "unique_visuals": rep["unique_visuals"]}
+
+
+def _slide_inputs(scenes: list, segs: list[dict]) -> list[dict]:
+    """Cảnh → dữ liệu chọn slide: lời đọc, thời gian, có bắt đầu đoạn văn mới không (chỗ đặt thẻ chia đoạn)."""
+    par_of = {x["segment_key"]: x["paragraph_idx"] for x in segs}
+    out, prev = [], None
+    for sc in scenes:
+        p0 = par_of.get(sc.segment_keys[0]) if sc.segment_keys else None
+        first_part = str(sc.payload.get("part", "1/")).startswith("1/")
+        out.append({"idx": sc.idx, "text": sc.text, "start": sc.start, "end": sc.end, "new_par": p0 != prev and first_part})
+        prev = par_of.get(sc.segment_keys[-1]) if sc.segment_keys else prev
+    return out
+
+
+def _reserved_scenes(scenes: list, plan: dict, excerpt_to_claim: list, claim_info: dict, has_timeline: bool) -> set[int]:
+    """Cảnh đã dành cho đồ họa dữ kiện (số liệu, phép tính, timeline…) → không đặt slide lên."""
+    tmp = {"claims": set(), "formula": False, "timeline": False, "pros_cons": False}
+    out = set()
+    for sc in scenes:
+        k, _ = storyboard.special_kind(sc, excerpt_to_claim=excerpt_to_claim, claims=claim_info, used=tmp, has_timeline=has_timeline)
+        if k or (plan.get(sc.idx) or {}).get("kind") == "stat":
+            out.add(sc.idx)
+    return out
 
 
 def strip_accents_(s: str) -> str:

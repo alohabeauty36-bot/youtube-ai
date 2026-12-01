@@ -32,6 +32,7 @@ function TopicForm({ reload }: { reload: () => void }) {
         <select value={style} onChange={e => setStyle(e.target.value)} style={{ width: "auto" }}>
           <option value="auto">Hình: theo Thiết lập</option><option value="stock">Hình: video tư liệu</option>
           <option value="hoat_hinh">Hình: 🎨 hoạt hình vẽ tay</option>
+          <option value="giai_thich">Hình: 📊 giải thích (tư liệu + slide)</option>
         </select>
         <label className="row small"><input type="checkbox" style={{ width: "auto" }} checked={web} onChange={e => setWeb(e.target.checked)} /> Tự tìm tư liệu trên web</label>
         <button className="primary right" disabled={busy || topic.trim().length < 4} onClick={go}>{busy ? "Đang tạo…" : "✍️ Tạo prompt"}</button>
