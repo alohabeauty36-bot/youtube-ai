@@ -23,7 +23,7 @@ dev = ["pytest>=8", "ruff>=0.5"]
 include = ["ev_studio*"]
 
 [tool.setuptools.package-data]
-ev_studio = ["assets/fonts/*", "web_dist/**/*"]
+ev_studio = ["assets/fonts/*", "assets/icons/*", "web_dist/**/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["../tests"]
