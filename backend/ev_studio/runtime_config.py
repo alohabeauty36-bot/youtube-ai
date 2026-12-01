@@ -246,6 +246,11 @@ FIELDS: list[ConfigField] = [
                 help="Video kiểu giải thích: khoảng 15% số cảnh nói về con người / tình huống (người mua phân vân, chủ xe sạc ở "
                      "nhà, gia đình đi chơi…) được vẽ thành tranh hoạt hình 2D phẳng nhân vật chibi bằng AI. Mặc định tối đa 24 "
                      "tranh/video (Cloudflare miễn phí ~150 ảnh/ngày, vượt thì fal.ai ~0,003 USD/ảnh). 0 = tắt."),
+    ConfigField("mascot", "Linh vật dẫn chuyện", "ai_images", "select", ("tat", "pin", "phich", "set", "rieng"),
+                "Nhân vật hoạt hình đứng góc dưới bên phải như người bình luận ở ~10% số cảnh: trồi lên, nhún nhẹ, miệng mấp "
+                "máy theo lời đọc, tư thế theo nội dung (chỉ tay vào chữ nhấn, suy nghĩ khi đặt câu hỏi, ngạc nhiên). pin = Bé "
+                "Pin, phich = Phích (rô-bốt phích cắm), set = Sét (tia sét); rieng = ảnh nhân vật riêng của kênh (tải ở thẻ Linh "
+                "vật bên dưới). tat (mặc định) = không dùng. Áp dụng mọi kiểu video."),
     ConfigField("light_leaks", "Chuyển cảnh lóe sáng", "ai_images", "select", ("auto", "bat", "tat"),
                 "Vệt sáng ấm lướt qua khung hình đúng lúc chuyển cảnh (như video mẫu kiểu giải thích): vào/ra thẻ chia đoạn, vào "
                 "màn kết, sau cảnh mở đầu và khoảng 1/5 các cắt cảnh khác. auto (mặc định): chỉ video kiểu giải thích; bat: mọi "

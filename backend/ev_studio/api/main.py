@@ -712,6 +712,100 @@ def thumbnail_preview(body: ThumbPreviewIn = Body(default=ThumbPreviewIn()), db:
             "images": [f"/api/thumbnail/preview-image?v={v}&t={tok}&s={stamp}" for v in ("A", "B")]}
 
 
+# ------------------------------------------------------------------ linh vật dẫn chuyện (media/mascot.py)
+
+def _mascot_url(kind: str, pose: str) -> str:
+    import time as _t
+
+    return f"/api/mascot/image?k={kind}&pose={pose}&t={sign_link('media', f'mascot/{kind}/{pose}', 3600)}&s={int(_t.time())}"
+
+
+@app.get("/api/mascot")
+def mascot_info(actor: Actor = Depends(current_actor)):
+    from ..services.media import mascot as ms
+
+    custom = ms.custom_poses()
+    return {"choice": ms.choice(), "poses": ms.POSE_LABEL,
+            "designs": [{"key": k, "name": v, "preview": _mascot_url(k, "sheet")} for k, v in ms.DESIGNS.items()],
+            "custom": {p: _mascot_url("rieng", p) for p in custom},
+            "custom_ready": "neutral" in custom}
+
+
+@app.get("/api/mascot/image")
+def mascot_image(k: str = Query(...), pose: str = Query(...), t: str = Query(...)):
+    from ..services.media import mascot as ms
+
+    if not verify_link("media", f"mascot/{k}/{pose}", t):
+        raise HTTPException(403, "Link hết hạn hoặc không hợp lệ")
+    if k in ms.DESIGNS and pose == "sheet":
+        p = ms.preview_sheet(get_settings().artifacts_dir / "_mascot" / f"sheet_{k}.jpg", k) \
+            if not (get_settings().artifacts_dir / "_mascot" / f"sheet_{k}.jpg").exists() \
+            else get_settings().artifacts_dir / "_mascot" / f"sheet_{k}.jpg"
+    elif k == "rieng" and pose in ms.POSES:
+        p = ms.custom_poses().get(pose)
+    else:
+        p = None
+    if not p or not Path(p).exists():
+        raise HTTPException(404, "Không có ảnh")
+    return FileResponse(p, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/mascot/upload/{pose}")
+async def mascot_upload(pose: str, request: Request, actor: Actor = Depends(require_owner)):
+    """Tải ảnh PNG nền trong suốt một tư thế của linh vật riêng (bắt buộc 'neutral'; thiếu tư thế khác thì dùng 'neutral')."""
+    import io
+
+    from PIL import Image
+
+    from ..services.media import mascot as ms
+
+    if pose not in ms.POSES:
+        raise HTTPException(400, f"Tư thế phải là một trong: {', '.join(ms.POSES)}")
+    form = await request.form()
+    f = form.get("file")
+    if f is None or not hasattr(f, "read"):
+        raise HTTPException(400, "Chưa chọn file ảnh")
+    raw = await f.read()
+    if len(raw) > 15 * 1024 * 1024:
+        raise HTTPException(400, "Ảnh quá lớn (tối đa 15 MB)")
+    try:
+        im = Image.open(io.BytesIO(raw)).convert("RGBA")
+    except Exception:  # noqa: BLE001
+        raise HTTPException(400, "Không đọc được ảnh — hãy dùng PNG nền trong suốt")
+    alpha = im.getchannel("A")
+    if alpha.getextrema()[0] == 255:
+        raise HTTPException(400, "Ảnh không có nền trong suốt — hãy xuất PNG nền trong suốt (transparent) để nhân vật không bị khung")
+    box = alpha.point(lambda v: 255 if v > 8 else 0).getbbox()
+    if box:
+        im = im.crop(box)
+    if im.height > 1000:
+        im = im.resize((max(1, int(im.width * 1000 / im.height)), 1000), Image.LANCZOS)
+    # đặt vào khung cố định tỉ lệ 600×720 (chân chạm đáy, căn giữa) → mọi tư thế cùng cỡ
+    k = min(560 / im.width, 680 / im.height)
+    im = im.resize((max(1, int(im.width * k)), max(1, int(im.height * k))), Image.LANCZOS)
+    canvas = Image.new("RGBA", (ms.CW, ms.CH), (0, 0, 0, 0))
+    canvas.alpha_composite(im, ((ms.CW - im.width) // 2, ms.CH - im.height - 10))
+    d = ms.custom_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    canvas.save(d / f"{pose}.png")
+    from ..db import SessionLocal
+
+    with SessionLocal() as db:
+        audit(db, actor.name, "mascot.upload", "mascot", pose)
+        db.commit()
+    return {"ok": True, "pose": pose, "url": _mascot_url("rieng", pose)}
+
+
+@app.delete("/api/mascot/custom/{pose}")
+def mascot_delete(pose: str, actor: Actor = Depends(require_owner)):
+    from ..services.media import mascot as ms
+
+    if pose not in ms.POSES:
+        raise HTTPException(400, "Tư thế không hợp lệ")
+    (ms.custom_dir() / f"{pose}.png").unlink(missing_ok=True)
+    return {"ok": True}
+
+
 @app.get("/api/thumbnail/preview-image")
 def thumbnail_preview_image(v: Literal["A", "B"] = Query("A"), t: str = Query(...)):
     if not verify_link("media", "thumb-test", t):

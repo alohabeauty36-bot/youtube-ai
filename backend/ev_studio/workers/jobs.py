@@ -673,6 +673,7 @@ def storyboard_job(session: Session, story: Story, p: Providers) -> dict:
     with_footage = 0
     prev_bg_id = None
     rows: list[dict] = []
+    scene_rows: list[Scene] = []
     previews: list[Path] = []
     by_aid = {a["id"]: a for a in assets}
     for sc in scenes:
@@ -842,20 +843,22 @@ def storyboard_job(session: Session, story: Story, p: Providers) -> dict:
             base_img = Path(bg["path"])
         if kind not in ("formula", "timeline", "pros_cons", "credits"):
             graphics.compose_preview(prev, base_img, overlay)
-        session.add(Scene(story_id=story.id, script_version_id=sv.id, idx=sc.idx, start_seconds=sc.start, end_seconds=sc.end,
+        scene_rows.append(Scene(story_id=story.id, script_version_id=sv.id, idx=sc.idx, start_seconds=sc.start, end_seconds=sc.end,
                           narration_segment_ids=sc.segment_keys, visual_type=kind,
                           asset_ids=[bg_asset["id"]] if bg_asset else [], claim_ids=[claim_id] if claim_id else [],
                           payload=sc.payload | {"bg": bg, "overlay": str(overlay) if overlay else None, "caption": caption,
                                                 "query": pl.get("query_en"), "internal_graphic": bg_asset is None},
                           image_path=str(prev)))
+        session.add(scene_rows[-1])
         types[kind] = types.get(kind, 0) + 1
         rows.append({"idx": sc.idx, "kind": kind,
                      "bg_id": (bg_asset["id"] + (f"#{uses[bg_asset['id']] % 7}" if ill else "")) if bg_asset else None,
                      "bg_key": bg_asset.get("key") if bg_asset else None,
                      "graphic": bg["path"] if bg_asset is None and kind not in ("formula", "timeline", "pros_cons", "credits") else None,
                      "dhash": by_aid.get(bg_asset["id"], {}).get("dhash") if bg_asset else None,
-                     "start": sc.start, "end": sc.end, "source_badge": badge})
+                     "start": sc.start, "end": sc.end, "source_badge": badge, "text": sc.text})
         previews.append(prev)
+    mascot_n = _place_mascot(scene_rows, rows)
     session.flush()
     rep = vv.report(rows, recent=recent, dropped_near=len(dropped_near))
     flags = vv.flags_for(rows)
@@ -867,7 +870,35 @@ def storyboard_job(session: Session, story: Story, p: Providers) -> dict:
     (gdir / "visual_report.json").write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
     return {"scenes": len(scenes), "types": types, "with_footage": with_footage,
             "footage_ratio": round(with_footage / max(1, len(scenes)), 2), "planner": doc.get("planner"),
-            "variety_score": rep["score"], "unique_visuals": rep["unique_visuals"]}
+            "variety_score": rep["score"], "unique_visuals": rep["unique_visuals"], "mascot_scenes": mascot_n}
+
+
+def _place_mascot(scene_rows: list, rows: list[dict]) -> int:
+    """Linh vật dẫn chuyện (Thiết lập → Linh vật): ~10% cảnh tư liệu, góc dưới phải, tư thế theo nội dung cảnh."""
+    from PIL import Image
+
+    from ..services.media import mascot as ms
+
+    if ms.choice() == "tat":
+        return 0
+    plan = ms.plan_scenes(rows)
+    n = 0
+    for sc_row in scene_rows:
+        pose = plan.get(sc_row.idx)
+        if pose is None:
+            continue
+        m = ms.layer_for(pose)
+        if m is None:
+            return 0  # chọn "ảnh riêng" nhưng chưa tải ảnh 'neutral'
+        sc_row.payload = {**sc_row.payload, "bg": {**(sc_row.payload.get("bg") or {}), "mascot": m}}
+        try:  # ảnh xem trước cảnh có linh vật
+            im = Image.open(sc_row.image_path).convert("RGBA")
+            im.alpha_composite(Image.open(m["path"]).convert("RGBA"), (m["x"], max(0, m["y"])))
+            im.convert("RGB").save(sc_row.image_path)
+        except Exception:  # noqa: BLE001 — chỉ là ảnh xem trước
+            pass
+        n += 1
+    return n
 
 
 def _slide_inputs(scenes: list, segs: list[dict]) -> list[dict]:
@@ -994,7 +1025,10 @@ def render_job(session: Session, story: Story, p: Providers) -> dict:
         clips.append(clip)
     cues = subtitles.build_cues(segs)
     srt = subtitles.write_srt(cues, d / "subtitles.vi.srt")
-    ass = subtitles.write_ass(cues, d / "subtitles.vi.ass", style=s.subtitle_style)
+    from ..services.media import mascot as ms
+
+    ass = subtitles.write_ass(cues, d / "subtitles.vi.ass", style=s.subtitle_style,
+                              right_busy=ms.busy_ranges(scenes), margin_r=ms.SUB_MARGIN_R)
     audio = Path(story_dir(story) / f"audio_v{sv.version}" / "narration.wav")
     music = _pick_music(story)
     (d / "music.json").write_text(json.dumps({"music": music, "volume_db": s.music_volume_db}, ensure_ascii=False), encoding="utf-8")

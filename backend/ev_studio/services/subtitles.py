@@ -80,9 +80,10 @@ def karaoke_text(txt: str, dur: float) -> str:
     return "".join(out)
 
 
-def write_ass(cues, path: Path, font_name: str = "DejaVu Sans", style: str = "karaoke") -> Path:
+def write_ass(cues, path: Path, font_name: str = "DejaVu Sans", style: str = "karaoke",
+              right_busy: list[tuple[float, float]] | None = None, margin_r: int = 600) -> Path:
     """karaoke (mặc định): chữ đậm viền đen, từng từ chuyển từ trắng sang vàng theo giọng đọc, hiện/ẩn mờ nhẹ.
-    classic: hộp nền tối, chữ trắng (kiểu cũ)."""
+    classic: hộp nền tối, chữ trắng (kiểu cũ). right_busy: khoảng thời gian góc phải bị linh vật chiếm → phụ đề dời trái."""
     if style == "classic":
         st = f"Style: Default,{font_name},46,&H00FFFFFF,&H00FFFFFF,&H00101010,&H90000000,0,0,0,0,100,100,0,0,3,2,0,2,120,120,190,1"
     else:  # Primary = màu khi đã đọc (vàng), Secondary = màu chưa đọc (trắng); viền đen dày + bóng
@@ -105,6 +106,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     ev = []
     for a, b, txt in cues:
         body = ("{\\fad(120,90)}" + karaoke_text(txt, b - a)) if style != "classic" else txt.replace("\n", nl)
-        ev.append("Dialogue: 0,{},{},Default,,0,0,0,,{}".format(_fmt_ass(a), _fmt_ass(b), body))
+        busy = any(a < e - 0.05 and b > s + 0.05 for s, e in (right_busy or []))
+        ml, mr = (60, margin_r) if busy else (0, 0)
+        ev.append("Dialogue: 0,{},{},Default,,{},{},0,,{}".format(_fmt_ass(a), _fmt_ass(b), ml, mr, body))
     path.write_text(head + "\n".join(ev) + "\n", encoding="utf-8")
     return path

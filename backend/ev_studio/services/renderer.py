@@ -115,6 +115,14 @@ def render_layered_clip(bg: dict, overlay: Path | None, duration: float, out: Pa
         outmap = "[v]"
     else:
         outmap = "[bg]"
+    if bg.get("mascot"):  # linh vật dẫn chuyện góc dưới phải (media/mascot.py)
+        from .media import mascot as ms
+
+        n_inputs = sum(1 for a in cmd if a == "-i")
+        mf, last, extra = ms.filters(bg["mascot"], duration, outmap.strip("[]"), n_inputs, fps)
+        cmd += extra
+        vf += ";" + mf + f";[{last}]format=yuv420p[vm]"
+        outmap = "[vm]"
     if leaks:  # chuyển cảnh lóe sáng (media/transitions.py): vệt sáng sáng dần cuối cảnh / tắt dần đầu cảnh
         from .media import transitions
 

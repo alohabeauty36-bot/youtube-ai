@@ -197,6 +197,8 @@ class Settings(BaseSettings):
     light_leaks: Literal["auto", "bat", "tat"] = "auto"
     # kiểu giải thích: tối đa số tranh hoạt hình chibi mỗi video (~15% số cảnh; 0 = tắt)
     explainer_cartoons_per_video: int = 24
+    # linh vật dẫn chuyện góc dưới phải (~10% cảnh): tat | pin | phich | set | rieng (ảnh PNG chủ kênh tải lên)
+    mascot: Literal["tat", "pin", "phich", "set", "rieng"] = "tat"
     illustration_images_per_video: int = 48  # 3 video/ngày × 48 ≈ 144 < 150 ảnh miễn phí/ngày của Cloudflare
     illustration_style_prompt: str = ""  # trống = phong cách vẽ tay mặc định (services/media/illustration.py)  # 3 video/ngày × 20 = 60 ảnh, dưới mức miễn phí ~150 ảnh/ngày của Cloudflare
     cloudflare_account_id: str = ""

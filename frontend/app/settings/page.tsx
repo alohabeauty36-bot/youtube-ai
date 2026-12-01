@@ -83,7 +83,7 @@ export default function Settings() {
       {oauthMsg && <div className={oauthMsg.ok ? "hint" : "error"}><b>{oauthMsg.ok ? "Kết nối YouTube thành công." : "Kết nối YouTube chưa thành công."}</b> {oauthMsg.text}</div>}
       <ErrorBox error={err || integ.error} />
       <ConfigPanel onChanged={changed} status={integ.data} initialTab={oauthMsg ? "youtube" : undefined}
-        extras={{ mode: integrations, security: login, youtube: channel, auto: automation, tts: voice, thumbnail: thumb }}
+        extras={{ mode: integrations, security: login, youtube: channel, auto: automation, tts: voice, thumbnail: thumb, ai_images: <MascotCard /> }}
         extraTabs={[{ key: "sources", label: "Nguồn tin", section: "Sản xuất video", title: "Nguồn tin", node: sources }]} />
     </>
   );
@@ -113,6 +113,46 @@ function ThumbPreview() {
         <details style={{ marginTop: 8 }}><summary>Prompt ảnh Phòng Đạo diễn đã viết ({r.brief.source === "dao_dien" ? "Claude" : "từ prompt mẫu"})</summary>
           <pre className="small">{r.brief.image_prompt_en}</pre>
           <div className="small">Chữ trên ảnh: <b>{r.brief.headline}</b> · tô màu: <b>{r.brief.highlight}</b></div></details>
+      </>}
+    </Card>
+  );
+}
+
+function MascotCard() {
+  const m = useLoad<any>("/api/mascot");
+  const [busy, setBusy] = useState<string | null>(null); const [err, setErr] = useState<any>(null);
+  const upload = async (pose: string, f?: File | null) => {
+    if (!f) return;
+    setBusy(pose); setErr(null);
+    try { const fd = new FormData(); fd.append("file", f); await api(`/api/mascot/upload/${pose}`, { method: "POST", body: fd }); m.reload(); }
+    catch (e) { setErr(e); } finally { setBusy(null); }
+  };
+  const del = async (pose: string) => { setErr(null); try { await api(`/api/mascot/custom/${pose}`, { method: "DELETE" }); m.reload(); } catch (e) { setErr(e); } };
+  const d = m.data;
+  return (
+    <Card title="Linh vật dẫn chuyện" right={d && <Badge kind={d.choice === "tat" ? undefined : "ok"}>{d.choice === "tat" ? "đang tắt" : d.choice}</Badge>}>
+      <p className="small muted">Chọn nhân vật ở ô <b>"Linh vật dẫn chuyện"</b> phía trên rồi bấm Lưu. Nhân vật đứng góc dưới bên phải ở ~10% số cảnh,
+        trồi lên, nhún nhẹ, miệng mấp máy theo lời đọc; phụ đề các cảnh đó tự dời sang trái.</p>
+      <ErrorBox error={err || m.error} />
+      {d && <>
+        {d.designs.map((x: any) => <div key={x.key} style={{ marginTop: 10 }}>
+          <div className="small"><b>{x.key}</b> — {x.name}</div>
+          <img src={mediaUrl(x.preview)} alt={x.name} style={{ width: "100%", maxWidth: 760, borderRadius: 8, border: "1px solid var(--line)" }} />
+        </div>)}
+        <h4 style={{ marginTop: 16 }}>Nhân vật riêng của kênh (chọn "rieng")</h4>
+        <p className="small muted">Tải ảnh <b>PNG nền trong suốt</b>, mỗi tư thế một ảnh, nhân vật đứng thẳng, nhìn về bên trái. Bắt buộc có
+          "Bình thường"; tư thế nào thiếu sẽ dùng ảnh "Bình thường". Có cả "Bình thường" và "Đang nói" thì miệng sẽ mấp máy.</p>
+        <div className="grid g2">
+          {Object.entries(d.poses).map(([pose, label]: any) => <div key={pose} className="row" style={{ alignItems: "center", gap: 8 }}>
+            {d.custom[pose] ? <img src={mediaUrl(d.custom[pose])} alt={label} style={{ height: 90, background: "#eef0f4", borderRadius: 6 }} />
+              : <div className="small muted" style={{ width: 75, height: 90, display: "flex", alignItems: "center" }}>chưa có</div>}
+            <div><div className="small"><b>{label}</b></div>
+              <input type="file" accept="image/png" disabled={busy !== null} onChange={e => upload(pose, e.target.files?.[0])} style={{ width: "auto" }} />
+              {d.custom[pose] && <button className="small" onClick={() => del(pose)}>Xoá</button>}
+              {busy === pose && <span className="small muted"> đang tải…</span>}</div>
+          </div>)}
+        </div>
+        {d.choice === "rieng" && !d.custom_ready && <div className="error small" style={{ marginTop: 8 }}>Đang chọn "rieng" nhưng chưa có ảnh "Bình thường" — video sẽ chưa có linh vật.</div>}
       </>}
     </Card>
   );
