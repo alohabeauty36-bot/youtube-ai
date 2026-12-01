@@ -48,7 +48,7 @@ def _topic_from(text: str, title: str) -> str:
 
 
 def create(session: Session, essay: str, *, title: str = "", topic: str = "", pillar: str | None = None,
-           actor: str = "owner", resume: bool = True) -> dict:
+           actor: str = "owner", resume: bool = True, style: str | None = None) -> dict:
     """Tạo video từ bài luận có sẵn và chạy tiếp ở nền. Trả {story_id, words, title, …}."""
     from ..workers.jobs import save_script_version
     from ..workers.orchestrator import transition
@@ -72,7 +72,7 @@ def create(session: Session, essay: str, *, title: str = "", topic: str = "", pi
     key = uid()
     n = NewsItem(title=topic[:500], url=f"bai-luan://{key}", canonical_url=f"bai-luan://{key}", publisher="Chủ kênh (bài luận có sẵn)",
                  published_at=now(), raw_excerpt="", article_hash=hashlib.sha256(f"bai-luan:{key}".encode()).hexdigest(),
-                 flags=[FLAG, topic_video.FLAG], pillar=pillar, score=100.0, score_reasons=["Bài luận chủ kênh tự viết"],
+                 flags=[FLAG, topic_video.FLAG] + ([f"style:{style}"] if style in ("stock", "hoat_hinh") else []), pillar=pillar, score=100.0, score_reasons=["Bài luận chủ kênh tự viết"],
                  status="manual", supporting_sources=[], is_demo=s.is_demo)
     session.add(n)
     session.flush()

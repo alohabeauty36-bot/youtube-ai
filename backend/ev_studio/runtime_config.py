@@ -235,6 +235,17 @@ FIELDS: list[ConfigField] = [
                 "auto: Cloudflare Workers AI (miễn phí ~150 ảnh/ngày) trước, hết hạn mức hoặc thiếu key thì dùng fal.ai "
                 "(~0,003 USD/ảnh, tính vào trần ngân sách AI). Ảnh AI chỉ lấp cảnh không có video/ảnh thật phù hợp."),
     ConfigField("ai_images_per_video", "Số ảnh AI tối đa mỗi video", "ai_images", "int"),
+    ConfigField("visual_style", "Phong cách hình ảnh video", "ai_images", "select", ("stock", "hoat_hinh"),
+                "stock (mặc định): video/ảnh tư liệu Pixabay·Pexels đúng chủ đề tin. hoat_hinh: tranh minh họa VẼ TAY tạo bằng AI "
+                "cùng một phong cách cho cả video — mỗi tranh xuất hiện lần đầu với hiệu ứng nét chì hiện dần trên giấy rồi màu "
+                "loang vào, các cảnh sau cắt cận vùng khác của tranh. Cần Cloudflare (miễn phí ~150 ảnh/ngày) hoặc fal.ai; thiếu thì "
+                "video tự dùng tư liệu. Chọn riêng cho từng video được ở trang Dán bài luận / Claude web."),
+    ConfigField("illustration_images_per_video", "Hoạt hình: số tranh mỗi video", "ai_images", "int",
+                help="Mặc định 48 (≈ 1 tranh / 20 giây với video 17 phút; 3 video/ngày vừa hạn mức miễn phí Cloudflare). "
+                     "Nhiều tranh hơn = đổi hình nhanh hơn nhưng có thể vượt hạn mức miễn phí và tính tiền fal.ai."),
+    ConfigField("illustration_style_prompt", "Hoạt hình: mô tả phong cách vẽ (tiếng Anh)", "ai_images", "textarea",
+                help="Để trống = vẽ tay hoạt hình nét mực, màu nước nhạt, nền giấy ngà. Ví dụ đổi: 'flat vector cartoon, bold "
+                     "outlines, bright colors' hoặc 'pencil sketch with light watercolor'. Không cần ghi 'no text' — app tự thêm."),
     ConfigField("cloudflare_account_id", "Cloudflare Account ID", "ai_images", "text",
                 help="dash.cloudflare.com → chọn tài khoản → Account ID ở trang tổng quan."),
     ConfigField("cloudflare_api_token", "Cloudflare API token (quyền Workers AI)", "ai_images", "secret",

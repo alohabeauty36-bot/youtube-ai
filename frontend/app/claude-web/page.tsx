@@ -8,12 +8,12 @@ import { WebReqCard } from "@/components/claudeweb";
 /** Chủ kênh nhập chủ đề → app tìm tư liệu, soạn prompt → dán vào claude.ai → dán bài lại → app làm video. */
 function TopicForm({ reload }: { reload: () => void }) {
   const [topic, setTopic] = useState(""); const [notes, setNotes] = useState(""); const [pillar, setPillar] = useState("auto");
-  const [web, setWeb] = useState(true); const [busy, setBusy] = useState(false); const [err, setErr] = useState<any>(null);
+  const [web, setWeb] = useState(true); const [style, setStyle] = useState("auto"); const [busy, setBusy] = useState(false); const [err, setErr] = useState<any>(null);
   const [ok, setOk] = useState("");
   const go = async () => {
     setBusy(true); setErr(null); setOk("");
     try {
-      await api("/api/claude-web/topic", { method: "POST", json: { topic, notes, pillar, web_research: web } });
+      await api("/api/claude-web/topic", { method: "POST", json: { topic, notes, pillar, web_research: web, visual_style: style } });
       setOk(`Đang soạn prompt cho "${topic}" — khoảng 1–3 phút, prompt sẽ hiện ngay bên dưới.`); setTopic(""); setNotes(""); reload();
     } catch (e) { setErr(e); } finally { setBusy(false); }
   };
@@ -28,6 +28,10 @@ function TopicForm({ reload }: { reload: () => void }) {
         <select value={pillar} onChange={e => setPillar(e.target.value)} style={{ width: "auto" }}>
           <option value="auto">Nhóm: tự chọn</option><option value="P1">P1 — người sắp mua xe</option>
           <option value="P2">P2 — chủ xe, mẹo dùng</option><option value="P3">P3 — thị trường, chính sách, chiến lược</option>
+        </select>
+        <select value={style} onChange={e => setStyle(e.target.value)} style={{ width: "auto" }}>
+          <option value="auto">Hình: theo Thiết lập</option><option value="stock">Hình: video tư liệu</option>
+          <option value="hoat_hinh">Hình: 🎨 hoạt hình vẽ tay</option>
         </select>
         <label className="row small"><input type="checkbox" style={{ width: "auto" }} checked={web} onChange={e => setWeb(e.target.checked)} /> Tự tìm tư liệu trên web</label>
         <button className="primary right" disabled={busy || topic.trim().length < 4} onClick={go}>{busy ? "Đang tạo…" : "✍️ Tạo prompt"}</button>

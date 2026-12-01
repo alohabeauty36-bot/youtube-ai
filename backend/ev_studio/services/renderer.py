@@ -47,8 +47,9 @@ REFRAME_CROP = {"center": (288, 162), "left": (0, 162), "right": (576, 162), "to
 FADE = 0.35  # giây: lớp chữ trượt + hiện dần
 
 
-def _zoompan(motion: str, frames: int, fps: int) -> str:
-    """Ken Burns có hướng: phóng to / thu nhỏ / lia phải / lia trái (đổi luân phiên giữa các cảnh)."""
+def _zoompan(motion: str, frames: int, fps: int, per_frame: bool = False) -> str:
+    """Ken Burns có hướng: phóng to / thu nhỏ / lia phải / lia trái (đổi luân phiên giữa các cảnh).
+    per_frame=True: đầu vào là video (mỗi khung vào → 1 khung ra), dùng cho tranh vẽ tay đang chuyển nét chì → màu."""
     n = max(1, frames)
     if motion == "zoom_out":
         z, x, y = f"1.14-0.12*on/{n}", "iw/2-(iw/zoom/2)", "ih/2-(ih/zoom/2)"
@@ -59,7 +60,7 @@ def _zoompan(motion: str, frames: int, fps: int) -> str:
     else:
         z, x, y = f"1.02+0.12*on/{n}", "iw/2-(iw/zoom/2)", "ih/2-(ih/zoom/2)"
     return (f"scale=2496:1404:force_original_aspect_ratio=increase,crop=2496:1404,"
-            f"zoompan=z='{z}':x='{x}':y='{y}':d={n}:s=1920x1080:fps={fps}")
+            f"zoompan=z='{z}':x='{x}':y='{y}':d={1 if per_frame else n}:s=1920x1080:fps={fps}")
 
 
 def render_layered_clip(bg: dict, overlay: Path | None, duration: float, out: Path, fps: int) -> Path:
@@ -74,9 +75,21 @@ def render_layered_clip(bg: dict, overlay: Path | None, duration: float, out: Pa
         fit = (f"scale=2496:1404:force_original_aspect_ratio=increase,crop=1920:1080:{rf[0]}:{rf[1]}" if rf
                else "scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080")
         vf = f"[0:v]{fit},setsar=1,fps={fps}{grade},format=yuv420p[bg]"
+    elif bg["kind"] == "drawn":  # tranh vẽ tay: giấy → nét chì quét dần → màu loang vào → Ken Burns
+        t_in = f"{duration + 1.5:.2f}"
+        inp = ["-loop", "1", "-t", t_in, "-i", str(bg["paper"]), "-loop", "1", "-t", t_in, "-i", str(bg["sketch"]),
+               "-loop", "1", "-t", t_in, "-i", str(bg["path"])]
+        draw = max(0.6, min(1.6, duration * 0.3))
+        col = max(0.4, min(0.9, duration * 0.18))
+        norm = f"scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,setsar=1,fps={fps},format=yuv420p"
+        vf = (f"[0:v]{norm}[pp];[1:v]{norm}[sk];[2:v]{norm}[co];"
+              f"[pp][sk]xfade=transition=wiperight:duration={draw:.2f}:offset=0.05[ps];"
+              f"[ps][co]xfade=transition=fade:duration={col:.2f}:offset={0.2 + draw:.2f}[pc];"
+              f"[pc]{_zoompan(bg.get('motion') or 'zoom_in', frames, fps, per_frame=True)},setsar=1{grade},format=yuv420p[bg]")
     else:
         inp = ["-i", str(bg["path"])]
         vf = f"[0:v]{_zoompan(bg.get('motion') or 'zoom_in', frames, fps)},setsar=1{grade},format=yuv420p[bg]"
+    n_bg = 3 if bg["kind"] == "drawn" else 1
     cmd = ["ffmpeg", "-y", "-v", "error", *inp]
     from .media.motion_text import load_layers
 
@@ -88,13 +101,13 @@ def render_layered_clip(bg: dict, overlay: Path | None, duration: float, out: Pa
                 cmd += ["-framerate", str(fps), "-start_number", "0", "-i", ly["seq"]]
             else:
                 cmd += ["-loop", "1", "-framerate", str(fps), "-i", ly["path"]]
-            vf += ";" + _layer_filter(i, ly, duration, last)
+            vf += ";" + _layer_filter(i, ly, duration, last, input_idx=n_bg + i - 1)
             last = f"v{i}"
         vf += f";[{last}]format=yuv420p[v]"
         outmap = "[v]"
     elif overlay is not None:
         cmd += ["-loop", "1", "-framerate", str(fps), "-i", str(overlay)]
-        vf += (f";[1:v]format=rgba,fade=t=in:st=0:d={FADE}:alpha=1[ov];"
+        vf += (f";[{n_bg}:v]format=rgba,fade=t=in:st=0:d={FADE}:alpha=1[ov];"
                f"[bg][ov]overlay=x='if(lt(t,{FADE}),-70*(1-t/{FADE}),0)':y=0:shortest=0:format=auto,format=yuv420p[v]")
         outmap = "[v]"
     else:
@@ -109,7 +122,7 @@ def render_layered_clip(bg: dict, overlay: Path | None, duration: float, out: Pa
 ANIM_D = 0.45  # giây: thời gian một hiệu ứng chữ chạy xong
 
 
-def _layer_filter(i: int, ly: dict, duration: float, base: str) -> str:
+def _layer_filter(i: int, ly: dict, duration: float, base: str, input_idx: int | None = None) -> str:
     """Một lớp chữ: hiện dần + chuyển động giảm tốc (ease-out bậc 3) bắt đầu ở `delay`; mờ dần khi hết cảnh."""
     d = float(ly.get("delay") or 0)
     anim = ly.get("anim") or "static"
@@ -123,7 +136,7 @@ def _layer_filter(i: int, ly: dict, duration: float, base: str) -> str:
         y = f"{y0}+38*(1-{e})"
     elif anim == "pop":
         y = f"{y0}+22*(1-{e})"
-    chain = f"[{i}:v]format=rgba"
+    chain = f"[{i if input_idx is None else input_idx}:v]format=rgba"
     if anim != "static":
         if anim != "count":
             chain += f",fade=t=in:st={d:.2f}:d={ANIM_D * 0.8:.2f}:alpha=1"

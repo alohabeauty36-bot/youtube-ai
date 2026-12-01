@@ -472,51 +472,57 @@ def media_job(session: Session, story: Story, p: Providers) -> dict:
             by_query.setdefault(query, []).append(a.id)
         audit(session, "system", f"asset.{dec.status}", "asset", a.id, reason=dec.reason, provider=fa.provider)
 
-    for finder in p.get_finders():
-        if finder.name == "own_library":  # thư viện chủ kênh: theo mẫu xe + chủ đề chung
-            for fa in finder.search(" ".join(models + ["xe điện", "electric car", "trạm sạc", "charging"])):
-                take(fa, "__library__")
-            continue
-        for q in queries:
-            if getattr(finder, "fill_only", False) and by_query.get(q):
-                continue  # nguồn ảnh phụ: chỉ tìm cho từ khoá chưa có video/ảnh (tiết kiệm lượt gọi API)
-            want = 2 if finder.name.endswith("_video") else 1
-            if finder.name.endswith("_video") and main is not None and shotplan.on_topic(q, main):
-                want = 3  # chủ đề chính của video (vd. ô tô): lấy nhiều cảnh quay hơn
-            try:  # lấy dư kết quả rồi bỏ tư liệu kênh đã dùng gần đây (kho ảnh luôn trả cùng nhóm kết quả đầu)
-                found = finder.search(q, want * 4 if recent else want * 2)
-            except RetryableError as e:  # hết lượt/mất mạng: giữ tư liệu đã có, phần còn lại dùng đồ họa
-                errors.append(f"{finder.name}: {e}")
-                log.warning("Tìm tư liệu '%s' qua %s dừng: %s", q, finder.name, e, extra={"evcs_story_id": story.id})
-                break
-            found = vv.keep_relevant(found, q)  # đúng chủ đề trước
-            picked = vv.prefer_fresh(found, recent, want, len(by_query.get(q, [])))
-            skipped_recent += len(found) - len(picked) if recent else 0
-            for fa in picked:
-                try:
-                    take(fa, q)
-                except RetryableError as e:
-                    errors.append(f"tải {fa.provider}: {e}")
-    # Ảnh minh họa AI (Cloudflare miễn phí trước, rồi fal.ai): chỉ cho từ khoá chưa có video/ảnh thật, tối đa N ảnh/video
-    ai_made, ai_notes = 0, []
-    missing = [q for q in queries if not by_query.get(q)]
-    if missing and s.ai_images_per_video > 0:
-        from ..services.media.ai_images import AIImageMaker, as_found_asset, providers_in_order
+    # Kiểu HOẠT HÌNH VẼ TAY: tranh AI cùng phong cách thay video tư liệu (không đủ tranh → video tư liệu như thường)
+    from ..services.media import illustration as il
 
-        if providers_in_order(s):
-            prompts = {}
-            for sh in plan:
-                prompts.setdefault(sh["query_en"], sh.get("image_prompt_en") or "")
-            maker = AIImageMaker(s, s.artifacts_dir / "_ai_cache", session, story.id)
-            for k, q in enumerate(missing[: s.ai_images_per_video]):
-                g = maker.make(q, prompts.get(q), seed=int(hashlib_sha(q), 16) % 2_147_483_647)
-                if g is None:
-                    break  # mọi nguồn đều hết lượt/hết tiền/lỗi → phần còn lại dùng nền đồ họa
-                take(as_found_asset(g, q), q)
-            ai_made, ai_notes = maker.made, maker.notes[:5]
-            session.commit()  # lưu bộ đếm ảnh/ngày ngay
+    ill = _illustrate(session, story, s, plan, take, by_query) if il.style_for(story) == "hoat_hinh" else None
+    ai_made, ai_notes = (ill or {}).get("made", 0), (ill or {}).get("notes", [])
+    if not (ill and ill.get("scene_group")):
+        for finder in p.get_finders():
+            if finder.name == "own_library":  # thư viện chủ kênh: theo mẫu xe + chủ đề chung
+                for fa in finder.search(" ".join(models + ["xe điện", "electric car", "trạm sạc", "charging"])):
+                    take(fa, "__library__")
+                continue
+            for q in queries:
+                if getattr(finder, "fill_only", False) and by_query.get(q):
+                    continue  # nguồn ảnh phụ: chỉ tìm cho từ khoá chưa có video/ảnh (tiết kiệm lượt gọi API)
+                want = 2 if finder.name.endswith("_video") else 1
+                if finder.name.endswith("_video") and main is not None and shotplan.on_topic(q, main):
+                    want = 3  # chủ đề chính của video (vd. ô tô): lấy nhiều cảnh quay hơn
+                try:  # lấy dư kết quả rồi bỏ tư liệu kênh đã dùng gần đây (kho ảnh luôn trả cùng nhóm kết quả đầu)
+                    found = finder.search(q, want * 4 if recent else want * 2)
+                except RetryableError as e:  # hết lượt/mất mạng: giữ tư liệu đã có, phần còn lại dùng đồ họa
+                    errors.append(f"{finder.name}: {e}")
+                    log.warning("Tìm tư liệu '%s' qua %s dừng: %s", q, finder.name, e, extra={"evcs_story_id": story.id})
+                    break
+                found = vv.keep_relevant(found, q)  # đúng chủ đề trước
+                picked = vv.prefer_fresh(found, recent, want, len(by_query.get(q, [])))
+                skipped_recent += len(found) - len(picked) if recent else 0
+                for fa in picked:
+                    try:
+                        take(fa, q)
+                    except RetryableError as e:
+                        errors.append(f"tải {fa.provider}: {e}")
+        # Ảnh minh họa AI (Cloudflare miễn phí trước, rồi fal.ai): chỉ cho từ khoá chưa có video/ảnh thật, tối đa N ảnh/video
+        missing = [q for q in queries if not by_query.get(q)]
+        if missing and s.ai_images_per_video > 0:
+            from ..services.media.ai_images import AIImageMaker, as_found_asset, providers_in_order
+
+            if providers_in_order(s):
+                prompts = {}
+                for sh in plan:
+                    prompts.setdefault(sh["query_en"], sh.get("image_prompt_en") or "")
+                maker = AIImageMaker(s, s.artifacts_dir / "_ai_cache", session, story.id)
+                for k, q in enumerate(missing[: s.ai_images_per_video]):
+                    g = maker.make(q, prompts.get(q), seed=int(hashlib_sha(q), 16) % 2_147_483_647)
+                    if g is None:
+                        break  # mọi nguồn đều hết lượt/hết tiền/lỗi → phần còn lại dùng nền đồ họa
+                    take(as_found_asset(g, q), q)
+                ai_made, ai_notes = maker.made, maker.notes[:5]
+                session.commit()  # lưu bộ đếm ảnh/ngày ngay
     plan_doc = {"scenes": len(scenes), "plan": plan, "queries": queries,
-                "main_subject": shotplan.TOPICS[main][1][0] if main is not None else None, "assets_by_query": by_query, "errors": errors[:10],
+                "main_subject": shotplan.TOPICS[main][1][0] if main is not None else None,
+                "illustration": ill if ill and ill.get("scene_group") else None, "assets_by_query": by_query, "errors": errors[:10],
                 "planner": plan[0]["source"] if plan else None, "ai_images_made": ai_made, "ai_notes": ai_notes,
                 "recent_channel_assets": len(recent), "skipped_recent": skipped_recent}
     pp = _plan_path(story, sv)
@@ -527,6 +533,38 @@ def media_job(session: Session, story: Story, p: Providers) -> dict:
             "stock_assets": videos, "ai_images_made": ai_made, "fallback_internal_graphics": approved == 0,
             "skipped_recent": skipped_recent,
             "errors": (errors + ai_notes)[:5]}
+
+
+def _illustrate(session: Session, story: Story, s, plan: list[dict], take, by_query: dict) -> dict | None:
+    """Tạo tranh vẽ tay cho từng đoạn lời đọc (services/media/illustration.py). Trả {scene_group, made, notes} hoặc None
+    khi chưa cấu hình ảnh AI / tạo được quá ít tranh (khi đó video dùng tư liệu như thường)."""
+    from ..services.media import illustration as il
+    from ..services.media.ai_images import AIImageMaker, as_found_asset, providers_in_order
+
+    if not providers_in_order(s):
+        log.info("Video %s chọn hoạt hình vẽ tay nhưng chưa cấu hình Cloudflare/fal.ai → dùng video tư liệu", story.id)
+        return {"notes": ["Chưa cấu hình ảnh AI (Cloudflare/fal.ai) → dùng video tư liệu"]}
+    mapping = il.group_scenes([p_["idx"] for p_ in plan], max(1, int(s.illustration_images_per_video)))
+    members: dict[int, list[int]] = {}
+    for i, k in mapping.items():
+        members.setdefault(k, []).append(i)
+    by_idx = {p_["idx"]: p_ for p_ in plan}
+    maker = AIImageMaker(s, s.artifacts_dir / "_ai_cache", session, story.id)
+    made: dict[int, str] = {}
+    for k in sorted(members):
+        gq = f"__ve_tay_{k:03d}__"
+        g = maker.make(gq, None, seed=il.seed_for(story.id, k), prompt=il.scene_prompt(il.group_prompt(by_idx, members[k])))
+        if g is None:
+            break  # hết lượt / hết tiền: các đoạn còn lại dùng lại tranh gần nhất
+        take(as_found_asset(g, gq), gq)
+        if by_query.get(gq):
+            made[k] = gq
+    session.commit()
+    if len(made) < min(il.MIN_IMAGES, len(members)):
+        return {"made": maker.made, "notes": [f"Chỉ tạo được {len(made)} tranh vẽ tay → dùng video tư liệu"] + maker.notes[:4]}
+    ks = sorted(made)
+    group = {str(i): made[k if k in made else min(ks, key=lambda x: abs(x - k))] for i, k in mapping.items()}
+    return {"scene_group": group, "made": maker.made, "images": len(made), "notes": maker.notes[:5]}
 
 
 def hashlib_sha(text: str) -> str:
@@ -582,7 +620,11 @@ def storyboard_job(session: Session, story: Story, p: Providers) -> dict:
         a["recent"] = bool(a["key"] and a["key"] in recent)
         a["dhash"] = hc.get(Path(a["path"]), a["media_type"], gdir0)
     hc.save()
-    assets, dropped_near = vv.drop_near_duplicates(assets)
+    ill = doc.get("illustration") or None  # kiểu hoạt hình vẽ tay: cảnh → tranh của đoạn
+    if ill:
+        dropped_near = []  # tranh cùng phong cách có thể "giống nhau" theo dHash — không loại
+    else:
+        assets, dropped_near = vv.drop_near_duplicates(assets)
     near = vv.near_map(assets)
     publishers = _publishers(news)
     for old in session.scalars(select(Scene).where(Scene.story_id == story.id, Scene.script_version_id == sv.id)):
@@ -648,9 +690,30 @@ def storyboard_job(session: Session, story: Story, p: Providers) -> dict:
             bg = {"kind": "graphic", "path": str(gpath), "motion": "zoom_in"}
             overlay = None
         else:
-            bg_asset = storyboard.pick_background(sc.idx, pl.get("query_en"), assets, by_query, uses, last_seen,
-                                                  prev_id=prev_bg_id, near=near)
-            if bg_asset is not None:
+            drawn = None
+            if ill and str(sc.idx) in ill.get("scene_group", {}):
+                drawn = next((by_aid[i] for i in by_query.get(ill["scene_group"][str(sc.idx)], []) if i in by_aid), None)
+            if drawn is not None:  # tranh vẽ tay: lần đầu có hiệu ứng nét chì → màu; lần sau cắt cận vùng khác
+                from ..services.media import illustration as il
+
+                bg_asset = drawn
+                n_use = uses.get(drawn["id"], 0)
+                uses[drawn["id"]] = n_use + 1
+                last_seen[drawn["id"]] = sc.idx
+                with_footage += 1
+                if n_use == 0:
+                    bg = {"kind": "drawn", "path": drawn["path"], "motion": motion,
+                          "sketch": str(il.sketch(Path(drawn["path"]), gdir / f"sketch_{drawn['id'][:8]}.jpg")),
+                          "paper": str(il.paper(get_settings().artifacts_dir / "_paper.jpg"))}
+                else:
+                    bg = {"kind": "image", "motion": motion,
+                          "path": str(il.framing(Path(drawn["path"]), n_use, gdir / f"frame_{drawn['id'][:8]}_{n_use % len(il.CROPS)}.jpg"))}
+            else:
+                bg_asset = storyboard.pick_background(sc.idx, pl.get("query_en"), assets, by_query, uses, last_seen,
+                                                      prev_id=prev_bg_id, near=near)
+            if drawn is not None:
+                pass
+            elif bg_asset is not None:
                 with_footage += 1
                 off = 0.0
                 n_use = uses[bg_asset["id"]]
@@ -707,7 +770,8 @@ def storyboard_job(session: Session, story: Story, p: Providers) -> dict:
                                                 "query": pl.get("query_en"), "internal_graphic": bg_asset is None},
                           image_path=str(prev)))
         types[kind] = types.get(kind, 0) + 1
-        rows.append({"idx": sc.idx, "kind": kind, "bg_id": bg_asset["id"] if bg_asset else None,
+        rows.append({"idx": sc.idx, "kind": kind,
+                     "bg_id": (bg_asset["id"] + (f"#{uses[bg_asset['id']] % 7}" if ill else "")) if bg_asset else None,
                      "bg_key": bg_asset.get("key") if bg_asset else None,
                      "graphic": bg["path"] if bg_asset is None and kind not in ("formula", "timeline", "pros_cons", "credits") else None,
                      "dhash": by_aid.get(bg_asset["id"], {}).get("dhash") if bg_asset else None,
@@ -848,6 +912,10 @@ def build_thumbnails(session: Session, story: Story, inp: dict, brief: dict, pre
 
     s = get_settings()
     d, photo, illus = inp["dir"], inp["photo"], inp["illus"]
+    from ..services.media import illustration as il
+
+    if il.style_for(story) == "hoat_hinh":  # video vẽ tay → nền thumbnail cũng vẽ tay cùng phong cách
+        brief = {**brief, "image_prompt_en": il.scene_prompt(brief["image_prompt_en"])}
     ai_bg, ai_note = thumbnail.ai_background(brief, s.artifacts_dir / "_ai_cache", session, story.id, seed=seed)
     common = dict(headline=brief["headline"], highlight=brief["highlight"], brand=inp["brand"])
     bg_a, bg_b = (ai_bg or photo), (photo or ai_bg)

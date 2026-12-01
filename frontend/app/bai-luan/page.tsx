@@ -9,7 +9,7 @@ function EssayToVideo() {
   const { data, reload } = useLoad<any>("/api/own-essay", d => (d?.recent?.some((r: any) => !["EDITOR_REVIEW", "APPROVED_PRIVATE",
     "REJECTED", "PUBLISHED_AUTO", "PUBLISHED_MANUALLY_OBSERVED", "FAILED_PERMANENT"].includes(r.state)) ? 10000 : null));
   const [essay, setEssay] = useState(""); const [title, setTitle] = useState(""); const [topic, setTopic] = useState("");
-  const [pillar, setPillar] = useState("auto"); const [busy, setBusy] = useState(false); const [err, setErr] = useState<any>(null);
+  const [pillar, setPillar] = useState("auto"); const [style, setStyle] = useState("auto"); const [busy, setBusy] = useState(false); const [err, setErr] = useState<any>(null);
   const [done, setDone] = useState<any>(null);
   const wps = data?.words_per_second || 2.42;
   const words = essay.trim() ? essay.trim().split(/\s+/).length : 0;
@@ -17,7 +17,7 @@ function EssayToVideo() {
   const short = words > 0 && words < (data?.min_words || 1452);
   const go = async () => {
     setBusy(true); setErr(null); setDone(null);
-    try { setDone(await api("/api/own-essay", { method: "POST", json: { essay, title, topic, pillar } })); setEssay(""); setTitle(""); setTopic(""); reload(); }
+    try { setDone(await api("/api/own-essay", { method: "POST", json: { essay, title, topic, pillar, visual_style: style } })); setEssay(""); setTitle(""); setTopic(""); reload(); }
     catch (e) { setErr(e); } finally { setBusy(false); }
   };
   const paste = async () => { try { setEssay(await navigator.clipboard.readText()); } catch { /* trình duyệt chặn: dán tay */ } };
@@ -40,6 +40,10 @@ function EssayToVideo() {
           <select value={pillar} onChange={e => setPillar(e.target.value)} style={{ width: "auto" }}>
             <option value="auto">Nhóm: tự chọn</option><option value="P1">P1 — người sắp mua xe</option>
             <option value="P2">P2 — chủ xe, mẹo dùng</option><option value="P3">P3 — thị trường, chính sách</option>
+          </select>
+          <select value={style} onChange={e => setStyle(e.target.value)} style={{ width: "auto" }}>
+            <option value="auto">Hình: theo Thiết lập ({data?.visual_style === "hoat_hinh" ? "vẽ tay" : "tư liệu"})</option>
+            <option value="stock">Hình: video tư liệu</option><option value="hoat_hinh">Hình: 🎨 hoạt hình vẽ tay</option>
           </select>
         </div>
         <textarea value={essay} onChange={e => setEssay(e.target.value)} style={{ minHeight: 420, marginTop: 8 }}

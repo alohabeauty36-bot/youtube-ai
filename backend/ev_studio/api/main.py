@@ -784,6 +784,7 @@ class OwnEssayIn(BaseModel):
     title: str = Field("", max_length=100)
     topic: str = Field("", max_length=400)
     pillar: Literal["auto", "P1", "P2", "P3"] = "auto"
+    visual_style: Literal["auto", "stock", "hoat_hinh"] = "auto"  # auto = theo Thiết lập
 
 
 @app.get("/api/own-essay")
@@ -792,6 +793,7 @@ def own_essay_list(db: Session = Depends(get_db), actor: Actor = Depends(current
     from ..services import own_essay
 
     return {"recent": own_essay.recent(db), "min_words": own_essay.estimate("")["min_words"],
+            "visual_style": get_settings().visual_style,
             "words_per_second": own_essay.WORDS_PER_SECOND}
 
 
@@ -802,7 +804,8 @@ def own_essay_create(body: OwnEssayIn, db: Session = Depends(get_db), actor: Act
 
     try:
         return own_essay.create(db, body.essay, title=body.title, topic=body.topic,
-                                pillar=None if body.pillar == "auto" else body.pillar, actor=actor.name)
+                                pillar=None if body.pillar == "auto" else body.pillar, actor=actor.name,
+                                style=None if body.visual_style == "auto" else body.visual_style)
     except own_essay.EssayError as e:
         raise HTTPException(400, str(e)) from None
 
@@ -812,6 +815,7 @@ class TopicIn(BaseModel):
     notes: str = Field("", max_length=8000)
     pillar: Literal["auto", "P1", "P2", "P3"] = "auto"
     web_research: bool = True
+    visual_style: Literal["auto", "stock", "hoat_hinh"] = "auto"
 
 
 @app.post("/api/claude-web/topic")
@@ -821,7 +825,8 @@ def claude_web_topic(body: TopicIn, db: Session = Depends(get_db), actor: Actor 
 
     try:
         req = topic_video.create(db, body.topic, notes=body.notes, pillar=None if body.pillar == "auto" else body.pillar,
-                                 web_research=body.web_research, actor=actor.name, via="web")
+                                 web_research=body.web_research, actor=actor.name, via="web",
+                                 style=None if body.visual_style == "auto" else body.visual_style)
     except ValueError as e:
         raise HTTPException(400, str(e)) from None
     topic_video.start(req.id)

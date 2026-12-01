@@ -34,7 +34,7 @@ def _links(text: str) -> list[str]:
 
 
 def create(session: Session, topic: str, *, notes: str = "", pillar: str | None = None, web_research: bool = True,
-           actor: str = "owner", via: str = "web") -> WebScriptRequest:
+           actor: str = "owner", via: str = "web", style: str | None = None) -> WebScriptRequest:
     """Tạo tin + video + yêu cầu Claude web (trạng thái "preparing"). Gọi prepare() ở nền để tìm tư liệu và soạn prompt."""
     from .ranker import classify_pillar
 
@@ -49,7 +49,8 @@ def create(session: Session, topic: str, *, notes: str = "", pillar: str | None 
     key = uid()
     n = NewsItem(title=topic[:500], url=f"chu-de://{key}", canonical_url=f"chu-de://{key}", publisher="Chủ kênh (chủ đề tự nhập)",
                  published_at=now(), raw_excerpt=notes, article_hash=hashlib.sha256(f"chu-de:{key}".encode()).hexdigest(),
-                 flags=[FLAG] + (["web_research"] if web_research else []), pillar=pillar, score=100.0,
+                 flags=[FLAG] + (["web_research"] if web_research else [])
+                 + ([f"style:{style}"] if style in ("stock", "hoat_hinh") else []), pillar=pillar, score=100.0,
                  score_reasons=["Chủ đề chủ kênh tự nhập"], status="manual", supporting_sources=[], is_demo=s.is_demo)
     session.add(n)
     session.flush()

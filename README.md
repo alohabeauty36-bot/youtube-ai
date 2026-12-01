@@ -61,7 +61,7 @@ Giữ nguyên: cấu hình và key đã nhập, **sổ cái ngân sách** (tiề
 
 **Truy cập:** khi mở trên chính máy chạy ứng dụng (127.0.0.1), bạn không cần mật khẩu. Khi truy cập từ máy khác, ứng dụng yêu cầu mật khẩu chủ kênh hoặc biên tập viên. Nếu ứng dụng nằm sau reverse proxy, các request có header proxy **không** được tin là truy cập cục bộ.
 
-**Dành cho lập trình viên:** `make test` chạy 269 test. `make demo` chạy toàn tuyến DEMO 10 phút. Docker: `docker compose up -d --build` (Postgres + Redis + worker VieNeu), rồi mở http://localhost:8010.
+**Dành cho lập trình viên:** `make test` chạy 277 test. `make demo` chạy toàn tuyến DEMO 10 phút. Docker: `docker compose up -d --build` (Postgres + Redis + worker VieNeu), rồi mở http://localhost:8010.
 
 ### Windows 11
 Nên dùng WSL2 (Ubuntu) với Docker Desktop. Cách native cũng chạy được với Python 3.12, FFmpeg (gyan.dev, có libass) và `pip install vieneu` (CPU/ONNX). GPU CUDA trên Windows cần cài `torch==2.8.0` cu128 trước, theo README của VieNeu.
@@ -120,6 +120,12 @@ Thiết lập → tab **Biên tập & thời lượng** → **Cách xử lý tin
 - **Cần quyền mới**: `youtube.force-ssl` (đổi trạng thái video). Bấm **Kết nối kênh YouTube** lại sau khi cập nhật.
 
 ⚠️ **Project Google Cloud chưa qua audit YouTube API**: video tải lên qua API bị YouTube khoá riêng tư; app sẽ báo "YouTube giữ video ở chế độ RIÊNG TƯ" và nhắn Telegram. Làm theo [`docs/youtube-api-audit.md`](docs/youtube-api-audit.md): bật GitHub Pages (trang chủ + chính sách quyền riêng tư có sẵn trong `docs/`), Publish app OAuth (hết phải kết nối lại mỗi 7 ngày), rồi nộp đơn audit.
+
+### 🎨 Video kiểu hoạt hình vẽ tay (01/12/2026)
+Thiết lập → tab **Ảnh AI** → **Phong cách hình ảnh video** = `hoat_hinh` (mặc định `stock` = video tư liệu), hoặc chọn riêng cho từng video ở trang **📝 Dán bài luận** / thẻ **Làm video từ chủ đề** (ô "Hình: 🎨 hoạt hình vẽ tay").
+- Lời đọc chia thành `illustration_images_per_video` đoạn (mặc định 48 ≈ 1 tranh/20 giây, 3 video/ngày vừa ~150 ảnh miễn phí/ngày của Cloudflare); mỗi đoạn một tranh vẽ tay tạo bằng AI (FLUX qua Cloudflare → fal.ai), cùng một phong cách cho cả video (`illustration_style_prompt`, trống = nét mực + màu nước nhạt + nền giấy ngà). Nội dung tranh lấy từ mô tả cảnh của Phòng Đạo diễn; bỏ tên hãng, số, chữ.
+- Lần đầu một tranh xuất hiện: **hiệu ứng vẽ tay** — nét chì hiện dần trên giấy (quét trái → phải), rồi màu loang vào, sau đó Ken Burns. Các cảnh sau của cùng tranh cắt cận vùng khác (7 khung) + chuyển động khác. Chữ, phụ đề karaoke, số liệu đếm lên, nhạc giữ nguyên; thumbnail nền AI cũng vẽ tay cùng phong cách. Ảnh vẫn dán nhãn "Ảnh minh họa AI".
+- Chưa cấu hình Cloudflare/fal.ai, hoặc tạo được dưới 6 tranh (hết lượt) → video tự dùng video tư liệu như thường; hết lượt giữa chừng → các đoạn còn lại dùng lại tranh gần nhất (`services/media/illustration.py`).
 
 ### 🎯 Hình ảnh đúng nội dung tin + chữ có hiệu ứng (30/11/2026)
 - **Chủ đề hình chính**: app đếm chủ đề lời đọc nói nhiều nhất (ô tô, xe máy điện, trạm sạc, pin, nhà máy…; tiêu đề tính gấp 3). Video nói nhiều về ô tô → cảnh lời đọc nói chung chung cũng dùng hình ô tô (12 kiểu cảnh: xe chạy phố, cao tốc, showroom, nội thất, đèn pha đêm, flycam…) thay vì hình chung chung; từ khoá thuộc chủ đề chính lấy 3 clip/từ khoá thay vì 2. Claude (Phòng Đạo diễn) được dặn ≥ 60% cảnh có chủ thể chính; từ khoá Claude chọn lạc đề so với lời đọc bị thay bằng từ khoá theo chủ đề. Tư liệu Pixabay/Pexels có tag không khớp từ khoá bị bỏ; cảnh thiếu tư liệu đúng từ khoá thì lấy tư liệu gần chủ đề nhất.
@@ -262,7 +268,7 @@ prompts/pillars/P1|P2|P3.md       hồ sơ trụ cột
 prompts/reference/…               Mục IV nguyên văn (tham khảo văn phong)
 frontend/                         Next.js 15 + TypeScript (xuất tĩnh → backend/ev_studio/web_dist, backend phục vụ)
 migrations/                       Alembic
-tests/                            269 test
+tests/                            277 test
 run.py, start.bat, start.sh       chạy bằng một lệnh
 backend/ev_studio/runtime_config.py  cấu hình API lưu mã hoá trong DB
 backend/ev_studio/agents/            Ban Tài chính (budget, pricing) + bộ não phòng ban (brain, memory, teachers, learning, writer) + Ban Tăng trưởng (growth)
