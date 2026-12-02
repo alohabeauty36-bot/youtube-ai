@@ -9,7 +9,7 @@
 | Chỉnh màu đồng bộ + "look" điện ảnh (LUT 3D)  | FFmpeg lut3d + LUT .cube tự sinh (không bản quyền)          | grade.py    |
 | Làm đẹp giọng đọc + chuẩn âm lượng YouTube    | FFmpeg (EQ, de-esser, compressor, loudnorm EBU R128 2 lượt) | audio.py    |
 | Phụ đề khớp TỪNG TỪ theo giọng đọc            | stable-ts (MIT) + faster-whisper (MIT) — tuỳ chọn           | align.py    |
-| Giao timeline cho người dựng sửa tay          | OpenTimelineIO (Apache-2) → DaVinci Resolve / Kdenlive      | timeline.py |
+| Giao timeline cho người dựng sửa tay          | định dạng OpenTimelineIO (.otio, ghi JSON) → DaVinci Resolve | timeline.py |
 
 Mọi công cụ đều có đường lùi: thiếu thư viện / thiếu model / lỗi → app dựng như trước, ghi lý do vào báo cáo đạo diễn
 (render_v<N>/director_report.json), không bao giờ chặn video.
@@ -30,7 +30,6 @@ TOOLS = [
     # (khoá, tên hiển thị, module python, nhóm cài)
     ("scenedetect", "PySceneDetect — tìm điểm cắt trong clip tư liệu", "scenedetect", "core"),
     ("opencv", "OpenCV — đo độ nét, sáng, chuyển động từng khung", "cv2", "core"),
-    ("otio", "OpenTimelineIO — xuất timeline cho DaVinci Resolve", "opentimelineio", "core"),
     ("librosa", "librosa — dò nhịp nhạc (không có thì dùng bộ dò numpy)", "librosa", "director-ai"),
     ("open_clip", "OpenCLIP — chấm điểm hình khớp nghĩa lời đọc", "open_clip", "director-ai"),
     ("stable_ts", "stable-ts — căn phụ đề theo từng từ", "stable_whisper", "director-ai"),

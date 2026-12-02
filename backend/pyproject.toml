@@ -13,15 +13,15 @@ dependencies = [
   "anthropic>=0.40", "google-api-python-client>=2.130", "google-auth-oauthlib>=1.2", "google-auth>=2.30",
   "apscheduler>=3.10,<4", "celery>=5.4", "redis>=5.0", "cryptography>=42", "pillow>=10.3", "numpy>=1.26",
   "python-multipart>=0.0.9",
-  # Đạo diễn dựng phim (services/director): chọn khoảnh khắc đẹp nhất của clip, xuất timeline DaVinci Resolve
-  "scenedetect>=0.6.4", "opencv-python>=4.9", "opentimelineio>=0.17",
+  # Đạo diễn dựng phim (services/director): chọn khoảnh khắc đẹp nhất của clip (timeline .otio ghi bằng JSON, không cần thư viện)
+  "scenedetect>=0.6.4", "opencv-python>=4.9",
 ]
 
 [project.optional-dependencies]
 tts = ["vieneu==3.8.5"]
 # phần AI của bộ Đạo diễn (chạy CPU, tải ~1 GB lần đầu): chấm hình khớp nghĩa (OpenCLIP) + phụ đề khớp từng từ (stable-ts)
 director-ai = ["open_clip_torch>=2.24", "stable-ts>=2.17", "faster-whisper>=1.0", "librosa>=0.10"]
-dev = ["pytest>=8", "ruff>=0.5"]
+dev = ["pytest>=8", "ruff>=0.5", "opentimelineio>=0.17; python_version < '3.14'"]  # OTIO: chỉ để test đọc lại file .otio
 
 [tool.setuptools.packages.find]
 include = ["ev_studio*"]

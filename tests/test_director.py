@@ -212,7 +212,7 @@ def test_semantic_matcher_reports_why_not(monkeypatch, tmp_path):
 # ------------------------------------------------------------------ timeline cho DaVinci Resolve
 
 def test_otio_timeline_roundtrip(tmp_path):
-    import opentimelineio as otio
+    otio = pytest.importorskip("opentimelineio")  # bộ ghi JSON của app phải đọc được bằng thư viện OTIO chuẩn
 
     clip = tmp_path / "broll.mp4"
     _clip(clip, "testsrc2", 6)
