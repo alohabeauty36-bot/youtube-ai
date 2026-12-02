@@ -1259,6 +1259,30 @@ def visual_report(story: Story, sv: ScriptVersion) -> dict | None:
         return None
 
 
+def plan_summary(story: Story, sv: ScriptVersion) -> dict | None:
+    """Ai đã lập kế hoạch cảnh (Claude hay từ điển) + kiểu hình + tranh chibi / ảnh AI — hiện ở trang Tư liệu & cảnh."""
+    import json as _json
+
+    from ..services.media import illustration as il
+
+    p = _plan_path(story, sv)
+    try:
+        doc = _json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
+    except ValueError:
+        doc = None
+    if not doc:
+        return None
+    plan = doc.get("plan") or []
+    llm = sum(1 for x in plan if x.get("source") == "llm")
+    cart = doc.get("cartoons") or {}
+    return {"style": il.style_for(story), "scenes": len(plan), "by_claude": llm, "by_rules": len(plan) - llm,
+            "claude_slides": sum(1 for x in plan if x.get("slide")), "claude_cartoons": sum(1 for x in plan if x.get("cartoon")),
+            "cartoons_planned": cart.get("planned", 0), "cartoons_made": len(cart.get("scenes") or {}),
+            "ai_images_made": doc.get("ai_images_made", 0), "queries": len(doc.get("queries") or []),
+            "main_subject": doc.get("main_subject"), "notes": list(dict.fromkeys((doc.get("ai_notes") or []) + (cart.get("notes") or [])))[:5],
+            "errors": (doc.get("errors") or [])[:5]}
+
+
 def vr_good() -> int:
     from ..services.visual_variety import GOOD_SCORE
 

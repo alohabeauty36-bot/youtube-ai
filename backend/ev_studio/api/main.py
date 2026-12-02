@@ -146,7 +146,9 @@ def story_detail(db: Session, st: Story) -> dict:
         scenes = list(db.scalars(select(Scene).where(Scene.story_id == st.id, Scene.script_version_id == cur.id).order_by(Scene.idx)))
         out["scenes"] = [{"idx": sc.idx, "start": sc.start_seconds, "end": sc.end_seconds, "visual_type": sc.visual_type,
                           "asset_ids": sc.asset_ids, "claim_ids": sc.claim_ids, "caption": sc.payload.get("caption"),
-                          "payload": {"bg": {"kind": (sc.payload.get("bg") or {}).get("kind")}, "query": sc.payload.get("query")},
+                          "payload": {"bg": {"kind": (sc.payload.get("bg") or {}).get("kind"),
+                                             "mascot": ((sc.payload.get("bg") or {}).get("mascot") or {}).get("pose")},
+                                      "query": sc.payload.get("query"), "country": sc.payload.get("country")},
                           "image_url": media_url(st.id, f"scene_{sc.idx}")} for sc in scenes]
     out["assets"] = [{"id": a.id, "provider": a.provider, "source_url": a.source_url, "creator": a.creator,
                       "review_status": a.review_status, "rejection_reason": a.rejection_reason, "is_illustration": a.is_illustration,
@@ -177,6 +179,9 @@ def story_detail(db: Session, st: Story) -> dict:
             vr = {k: v_ for k, v_ in vr.items() if k != "contact_sheet"}
             vr["contact_sheet_url"] = media_url(st.id, "contact_sheet")
         out["visual"] = vr
+        from ..workers.jobs import plan_summary
+
+        out["plan"] = plan_summary(st, cur)
     ups = list(db.scalars(select(YouTubeUpload).where(YouTubeUpload.story_id == st.id)))
     out["uploads"] = [{"id": u.id, "status": u.status, "youtube_video_id": u.youtube_video_id, "privacy_requested": u.privacy_status_requested,
                        "privacy_observed": u.privacy_status_observed, "verified_at": u.verified_at, "attempts": u.attempts,

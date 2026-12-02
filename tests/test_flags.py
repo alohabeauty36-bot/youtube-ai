@@ -60,6 +60,15 @@ def test_explainer_video_has_flags_and_mascot_on_end_screen(seeded, monkeypatch)
             assert flags and len({sc.payload["country"] for sc in flags}) == len(flags)
             assert all(sc.payload["bg"]["kind"] == "video" and Path(sc.payload["bg"]["path"]).exists() for sc in flags)
             assert scenes[-1].visual_type == "end_screen" and scenes[-1].payload["bg"].get("mascot")
+            from fastapi.testclient import TestClient
+
+            from ev_studio.api.main import app
+
+            plan = TestClient(app).get(f"/api/stories/{sid}").json()["plan"]  # thẻ "Kế hoạch hình ảnh"
+            assert plan["style"] == "giai_thich" and plan["scenes"] == len(scenes)
+            assert plan["by_claude"] == 0 and plan["by_rules"] == len(scenes)  # demo: không có Claude → tự dò
+            api_sc = TestClient(app).get(f"/api/stories/{sid}").json()["scenes"]
+            assert api_sc[-1]["payload"]["bg"]["mascot"] == "point"  # trang Tư liệu đếm được cảnh có linh vật
             comments = [sc for sc in scenes if sc.visual_type == "slide_comment"]  # linh vật bình luận trên nền tối
             assert comments and all(sc.payload["bg"]["mascot"]["y"] < 400 for sc in comments)
             for sc in scenes:  # linh vật cạnh slide danh sách: danh sách dồn sang trái

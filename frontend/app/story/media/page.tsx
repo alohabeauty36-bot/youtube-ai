@@ -31,6 +31,7 @@ function Media() {
       <StoryHeader s={s} active="media" reload={reload} />
       <ErrorBox error={err} />
       {s && <>
+        {s.plan && <PlanCard p={s.plan} scenes={s.scenes || []} />}
         <Card title={`Timeline (${s.scenes?.length || 0} cảnh · ${fmtTime(total)})`} right={<button onClick={async () => { try { await api(`/api/stories/${s.id}/render`, { method: "POST" }); reload(); } catch (e) { setErr(e); } }}>Dựng lại</button>}>
           <div className="timeline">{(s.scenes || []).map((c: any) => <div key={c.idx} title={`${c.visual_type} ${fmtTime(c.start)}–${fmtTime(c.end)}`}
             style={{ left: `${(c.start / total) * 100}%`, width: `${((c.end - c.start) / total) * 100}%`, background: COLORS[c.visual_type] || "#555" }}>{c.visual_type}</div>)}</div>
@@ -54,6 +55,36 @@ function Media() {
         </Card>
       </>}
     </>
+  );
+}
+
+const STYLE: Record<string, string> = { stock: "video tư liệu", hoat_hinh: "hoạt hình vẽ tay", giai_thich: "giải thích (tư liệu + slide)" };
+
+function PlanCard({ p, scenes }: { p: any; scenes: any[] }) {
+  const count = (f: (c: any) => boolean) => scenes.filter(f).length;
+  const allClaude = p.scenes > 0 && p.by_claude === p.scenes;
+  const none = p.by_claude === 0;
+  return (
+    <Card title="Kế hoạch hình ảnh" right={<Badge kind={allClaude ? "ok" : none ? "warn" : "info"}>
+      {allClaude ? "Claude lập toàn bộ" : none ? "Tự dò (không có Claude)" : `Claude ${p.by_claude}/${p.scenes} cảnh`}</Badge>}>
+      <div className="row small" style={{ flexWrap: "wrap", gap: 14 }}>
+        <span>Kiểu hình: <b>{STYLE[p.style] || p.style}</b></span>
+        <span>Cảnh do Claude chọn hình: <b>{p.by_claude}</b> / {p.scenes}{p.by_rules ? ` (tự dò ${p.by_rules})` : ""}</span>
+        <span>Từ khoá tìm tư liệu: <b>{p.queries}</b></span>
+        {p.main_subject && <span>Chủ đề hình chính: <b>{p.main_subject}</b></span>}
+      </div>
+      <div className="row small" style={{ flexWrap: "wrap", gap: 14, marginTop: 6 }}>
+        <span>Slide: <b>{count(c => c.visual_type?.startsWith("slide_"))}</b>{p.claude_slides ? ` (Claude đề xuất ${p.claude_slides})` : ""}</span>
+        <span>Tranh chibi: <b>{count(c => c.visual_type === "cartoon")}</b>{p.cartoons_planned ? ` / định vẽ ${p.cartoons_planned}` : ""}</span>
+        <span>Cờ bay: <b>{count(c => c.visual_type === "flag")}</b></span>
+        <span>Linh vật: <b>{count(c => c.payload?.bg?.mascot)}</b> cảnh</span>
+        <span>Ảnh AI đã tạo: <b>{p.ai_images_made}</b></span>
+      </div>
+      {none && <div className="hint small" style={{ marginTop: 8 }}>Video này chọn hình bằng cách tự dò từ khoá (chưa nhập Claude API key, hết ngân sách Phòng Đạo diễn,
+        hoặc Claude lỗi). Có Claude thì hình, chữ nhấn, slide và tranh chibi sát nội dung hơn.</div>}
+      {[...(p.notes || []), ...(p.errors || [])].length > 0 && <ul className="small muted" style={{ marginTop: 6 }}>
+        {[...(p.notes || []), ...(p.errors || [])].map((n: string, i: number) => <li key={i}>{n}</li>)}</ul>}
+    </Card>
   );
 }
 
