@@ -12,7 +12,7 @@ def _run_py() -> dict:
 
 
 def test_bat_files_set_window_title():
-    for name in ("start.bat", "start-giong-that.bat"):
+    for name in ("start.bat", "start-giong-that.bat", "start-dao-dien-ai.bat"):
         lines = (ROOT / name).read_bytes().decode("ascii").splitlines()
         assert lines[0].strip().lower() == "@echo off"
         assert lines[1].lower().startswith("title ev creator studio"), name

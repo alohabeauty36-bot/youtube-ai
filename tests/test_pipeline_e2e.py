@@ -66,6 +66,13 @@ def test_autopilot_end_to_end_demo(autopilot_story):
         assert len(footage) >= len(scenes) * 0.5
         assert any(s.get(Asset, sc.asset_ids[0]).media_type == "video" for sc in footage)
         assert {sc.visual_type for sc in scenes} >= {"title", "keypoint", "broll", "credits"}
+        # Đạo diễn dựng phim: báo cáo + timeline DaVinci Resolve + âm lượng chuẩn YouTube + màu
+        rep = json.loads((Path(r.path).parent / "director_report.json").read_text(encoding="utf-8"))
+        assert rep["toolkit"]["core_ok"] and rep["color"]["look"] == "dien_anh" and rep["color"]["graded_scenes"] > 0
+        assert rep["storyboard"]["clips_analysed"] > 0 and rep["storyboard"]["best_moment"] > 0
+        assert abs(rep["audio"]["loudness"]["after"]["input_i"] + 14) <= 1.5
+        assert (Path(r.path).parent / "timeline.otio").exists() and rep["timeline"]
+        assert any(c["name"].startswith("Âm lượng chuẩn YouTube") and c["ok"] for c in r.qa["checks"])
         rejected = list(s.scalars(select(Asset).where(Asset.story_id == st.id, Asset.review_status == "rejected")))
         assert len(rejected) == 2  # ảnh không giấy phép + CC BY-NC
         assert not any(a.local_path for a in rejected)  # không tải asset bị loại

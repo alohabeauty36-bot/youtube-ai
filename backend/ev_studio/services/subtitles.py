@@ -35,14 +35,28 @@ def split_lines(text: str, max_line: int = MAX_LINE) -> list[str]:
     return lines
 
 
-def build_cues(segments: list[dict]) -> list[tuple[float, float, str]]:
+def build_cues(segments: list[dict], words: list | None = None) -> list[tuple]:
+    """Khối phụ đề (start, end, text[, timing]). words (tuỳ chọn, director/align.py): mốc (start, end) của từng từ trong từng
+    đoạn → khối đổi đúng lúc từ đầu khối được đọc và karaoke sáng đúng từng từ (timing = {"lead", "durs"})."""
     cues = []
-    for s in segments:
+    for si, s in enumerate(segments):
         lines = split_lines(s["text"])
         blocks = [lines[i:i + 2] for i in range(0, len(lines), 2)]
         if len(blocks) > 1 and len(" ".join(blocks[-1])) < 14:  # vài chữ lẻ cuối câu: ghép vào khối trước, không hiện lẻ loi
             tail = blocks.pop()
             blocks[-1][-1] = blocks[-1][-1] + " " + " ".join(tail)
+        wt = words[si] if words and si < len(words) else None
+        if wt and len(wt) == len(s["text"].split()):
+            k = 0
+            for bi, b in enumerate(blocks):
+                n = len(" ".join(b).split())
+                a = s["start"] if bi == 0 else wt[k][0]
+                e = wt[k + n][0] if bi + 1 < len(blocks) else s["end"]
+                starts = [w[0] for w in wt[k:k + n]]
+                durs = [max(0.01, (starts[j + 1] if j + 1 < n else max(e, wt[k + n - 1][1])) - starts[j]) for j in range(n)]
+                cues.append((a, max(e, a + 0.2), "\n".join(b), {"lead": max(0.0, starts[0] - a), "durs": durs}))
+                k += n
+            continue
         total_chars = sum(len(" ".join(b)) for b in blocks) or 1
         t = s["start"]
         span = s["end"] - s["start"]
@@ -55,26 +69,38 @@ def build_cues(segments: list[dict]) -> list[tuple[float, float, str]]:
 
 def write_srt(cues, path: Path) -> Path:
     out = []
-    for i, (a, b, txt) in enumerate(cues, 1):
+    for i, c in enumerate(cues, 1):
+        a, b, txt = c[0], c[1], c[2]
         out.append(f"{i}\n{_fmt_srt(a)} --> {_fmt_srt(b)}\n{txt}\n")
     path.write_text("\n".join(out), encoding="utf-8")
     return path
 
 
-def karaoke_text(txt: str, dur: float) -> str:
-    """Chữ sáng dần theo giọng đọc: mỗi từ một thẻ \\kf, thời lượng chia theo số ký tự (mốc thời gian theo từng đoạn TTS)."""
+def karaoke_text(txt: str, dur: float, timing: dict | None = None) -> str:
+    """Chữ sáng dần theo giọng đọc: mỗi từ một thẻ \\kf. Có timing (căn từng từ) → đúng thời lượng thật của từng từ;
+    không có → chia thời lượng khối theo số ký tự."""
     lines = txt.split("\n")
     words = [(li, w) for li, ln in enumerate(lines) for w in ln.split()]
     total = sum(len(w) + 1 for _, w in words) or 1
     cs_total = max(1, int(round(dur * 100)))
+    real = timing and len(timing.get("durs") or []) == len(words)
     out, used, cur_line = [], 0, 0
+    if real and timing.get("lead", 0) >= 0.05:
+        lead = int(round(timing["lead"] * 100))
+        out.append(f"{{\\k{lead}}}")
+        used += lead
     for k, (li, w) in enumerate(words):
-        cs = cs_total - used if k == len(words) - 1 else max(1, int(round(cs_total * (len(w) + 1) / total)))
+        if real:
+            cs = max(1, int(round(timing["durs"][k] * 100)))
+            if k == len(words) - 1:
+                cs = max(1, min(cs, cs_total - used))
+        else:
+            cs = cs_total - used if k == len(words) - 1 else max(1, int(round(cs_total * (len(w) + 1) / total)))
         used += cs
         if li != cur_line:
             out.append("\\N")
             cur_line = li
-        elif out:
+        elif out and k > 0:
             out.append(" ")
         out.append(f"{{\\kf{cs}}}{w}")
     return "".join(out)
@@ -104,8 +130,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     nl = "\\N"
     ev = []
-    for a, b, txt in cues:
-        body = ("{\\fad(120,90)}" + karaoke_text(txt, b - a)) if style != "classic" else txt.replace("\n", nl)
+    for c in cues:
+        a, b, txt = c[0], c[1], c[2]
+        body = ("{\\fad(120,90)}" + karaoke_text(txt, b - a, c[3] if len(c) > 3 else None)) if style != "classic" else txt.replace("\n", nl)
         busy = any(a < e - 0.05 and b > s + 0.05 for s, e in (right_busy or []))
         ml, mr = (60, margin_r) if busy else (0, 0)
         ev.append("Dialogue: 0,{},{},Default,,{},{},0,,{}".format(_fmt_ass(a), _fmt_ass(b), ml, mr, body))

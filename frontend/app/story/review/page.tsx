@@ -75,6 +75,33 @@ function VisualCard({ v }: { v: any }) {
   );
 }
 
+function DirectorCard({ r }: { r: any }) {
+  const d = r?.director;
+  if (!d) return null;
+  const sb = d.storyboard || {}; const cuts = sb.cuts || {}; const loud = d.audio?.loudness; const col = d.color;
+  const tools = (d.toolkit?.tools || []) as any[];
+  const LOOK: Record<string, string> = { dien_anh: "Điện ảnh", am_ap: "Tài liệu ấm", lanh_cong_nghe: "Công nghệ lạnh", tin_tuc: "Tin tức", tu_nhien: "Tự nhiên" };
+  const SHOT: Record<string, string> = { wide: "toàn", medium: "trung", close: "cận", detail: "chi tiết", aerial: "flycam" };
+  return (
+    <Card title="🎬 Đạo diễn dựng phim" right={r.timeline_url && <a href={mediaUrl(r.timeline_url)} download="timeline.otio"><button>⬇️ Timeline DaVinci Resolve</button></a>}>
+      <div className="row small" style={{ flexWrap: "wrap", gap: 12 }}>
+        {sb.clips_analysed > 0 && <span>Khoảnh khắc đẹp nhất: <b>{sb.best_moment}</b> cảnh / {sb.clips_analysed} lần xem clip</span>}
+        {(cuts.prelap > 0 || cuts.on_beat > 0) && <span>Cắt trước câu: <b>{cuts.prelap || 0}</b> · theo nhịp nhạc: <b>{cuts.on_beat || 0}</b></span>}
+        {sb.static_pushed > 0 && <span>Clip đứng im được đẩy máy: <b>{sb.static_pushed}</b></span>}
+        {col && <span>Màu: <b>{LOOK[col.look] || col.look}</b> ({col.graded_scenes} cảnh{col.lut ? ` · LUT ${col.lut}` : ""})</span>}
+        {loud?.after && <span>Âm lượng: <b>{loud.after.input_i.toFixed(1)} LUFS</b> (trước {loud.before?.input_i?.toFixed(1)})</span>}
+        {d.subtitles && <span>Phụ đề: <b>{d.subtitles.word_aligned ? "khớp từng từ" : "ước lượng"}</b></span>}
+      </div>
+      {sb.shots && <div className="small muted">Cỡ cảnh: {Object.entries(sb.shots).filter(([, n]) => (n as number) > 0).map(([k, n]) => `${SHOT[k] || k} ${n}`).join(" · ")}</div>}
+      {sb.semantic && <div className="small muted">Chấm hình khớp nghĩa: {sb.semantic}</div>}
+      {d.subtitles?.note && <div className="small muted">Căn phụ đề: {d.subtitles.note}</div>}
+      <div className="small" style={{ marginTop: 6 }}>{tools.map(t => <span key={t.key} style={{ marginRight: 10 }}>{t.installed ? "✅" : "⬜"} {t.label.split(" — ")[0]}</span>)}</div>
+      <p className="small muted">Mở file timeline trong DaVinci Resolve (miễn phí): File → Import → Timeline… — có tư liệu gốc đúng đoạn app chọn, lớp chữ,
+        cảnh đã dựng, giọng, nhạc, hiệu ứng và marker từng đoạn để sửa tay. Cấu hình ở <a href="/settings/#director">Thiết lập → Đạo diễn dựng phim</a>.</p>
+    </Card>
+  );
+}
+
 function SeoCard({ s, seo, busy, call }: { s: any; seo: any; busy: string; call: (k: string, fn: () => Promise<any>) => Promise<void> }) {
   const [msg, setMsg] = useState("");
   if (!seo) return <Card title="SEO"><p className="muted">Chưa có.</p></Card>;
@@ -122,6 +149,7 @@ function Review() {
             {r && !s.files_cleaned && <p className="small muted">{r.width}×{r.height} · {fmtTime(r.duration)} · SHA-256 {r.sha256?.slice(0, 16)}… · <a href={mediaUrl(r.video_url)}>tải MP4 1080p</a> · <a href={mediaUrl(r.srt_url)}>phụ đề .srt</a></p>}
           </Card>
           <VisualCard v={s.visual} />
+          {r && !s.files_cleaned && <DirectorCard r={r} />}
           {r && <Card title="Media QA">{r.qa?.checks?.map((c: any, i: number) => <div key={i} className="check"><span className="i">{c.ok ? "✅" : c.blocking === false ? "⚠️" : "⛔"}</span><span>{c.name} <span className="muted small">{c.detail}</span></span></div>)}</Card>}
           {r && <ThumbCard s={s} busy={busy} call={call} note={note} setNote={setNote} />}
         </div>

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import html
+import json
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -162,6 +163,14 @@ def story_detail(db: Session, st: Story) -> dict:
                          "qa_passed": r.qa_passed, "is_demo": r.is_demo, "video_url": media_url(st.id, "video"),
                          "preview_url": media_url(st.id, "preview"), "srt_url": media_url(st.id, "srt"),
                          "thumbnails": [_thumb_url(st.id, i, x) for i, x in enumerate(r.thumbnail_paths or [])]}
+        rd = Path(r.path).parent
+        if (rd / "timeline.otio").exists():
+            out["render"]["timeline_url"] = media_url(st.id, "timeline")
+        if (rd / "director_report.json").exists():
+            try:
+                out["render"]["director"] = json.loads((rd / "director_report.json").read_text(encoding="utf-8"))
+            except ValueError:
+                pass
         v = db.scalar(select(SEOVariant).where(SEOVariant.render_id == r.id).order_by(SEOVariant.created_at.desc()))
         out["seo"] = {"id": v.id, "title_options": v.title_options, "selected_index": v.selected_index, "description": v.description,
                       "tags": v.tags, "chapters": v.chapters} if v else None
@@ -1219,6 +1228,8 @@ def _media_path(db: Session, st: Story, kind: str) -> Path:
         return Path(r.preview_path)
     if kind == "srt" and r:
         return Path(r.subtitle_srt_path)
+    if kind == "timeline" and r:  # timeline DaVinci Resolve / Kdenlive (director/timeline.py)
+        return Path(r.path).parent / "timeline.otio"
     if kind.startswith("thumbnail_") and r:
         return Path(r.thumbnail_paths[int(kind.split("_")[1])])
     if kind == "audio" and sv:

@@ -173,9 +173,12 @@ def special_kind(sc: SceneSpec, *, excerpt_to_claim: list[tuple[str, str]], clai
 
 
 def pick_background(idx: int, query: str | None, assets: list[dict], by_query: dict[str, list[str]], uses: dict[str, int],
-                    last_seen: dict[str, int], prev_id: str | None = None, near: dict[str, set[str]] | None = None) -> dict | None:
+                    last_seen: dict[str, int], prev_id: str | None = None, near: dict[str, set[str]] | None = None,
+                    score=None) -> dict | None:
     """Chọn tư liệu cho cảnh: đúng từ khoá trước, rồi tư liệu ít dùng nhất; không lặp trong NO_REPEAT_WINDOW cảnh.
-    Ưu tiên tư liệu chưa lên hình ở video gần đây của kênh (a["recent"]) và không giống hình cảnh liền trước (near)."""
+    Ưu tiên tư liệu chưa lên hình ở video gần đây của kênh (a["recent"]) và không giống hình cảnh liền trước (near).
+    score(asset) (tuỳ chọn, director/semantic.py): điểm khớp nghĩa CLIP giữa hình và mô tả cảnh — tư liệu khớp hơn thắng
+    (làm tròn theo bậc 0,03 để chênh lệch nhỏ vẫn nhường cho tư liệu ít dùng)."""
     by_id = {a["id"]: a for a in assets}
     near = near or {}
     similar_prev = near.get(prev_id or "", set()) | ({prev_id} if prev_id else set())
@@ -185,9 +188,15 @@ def pick_background(idx: int, query: str | None, assets: list[dict], by_query: d
 
     from .visual_variety import relevance
 
-    def rank(a):  # đúng chủ đề cảnh trước, rồi ít dùng, chưa lên hình ở video cũ, video trước ảnh
-        return (a["id"] in similar_prev, -min(2, relevance(query, a.get("tags"))), uses.get(a["id"], 0), bool(a.get("recent")),
-                a["media_type"] != "video")
+    def sem(a):
+        try:
+            return round(float(score(a)) / 0.03) if score is not None and query else 0
+        except Exception:  # noqa: BLE001 — chấm CLIP lỗi: bỏ qua tiêu chí này
+            return 0
+
+    def rank(a):  # đúng chủ đề cảnh trước, khớp nghĩa (CLIP), rồi ít dùng, chưa lên hình ở video cũ, video trước ảnh
+        return (a["id"] in similar_prev, -min(2, relevance(query, a.get("tags"))), -sem(a), uses.get(a["id"], 0),
+                bool(a.get("recent")), a["media_type"] != "video")
 
     cands = [by_id[i] for i in by_query.get(query or "", []) if i in by_id and ok(by_id[i])]
     cands = [a for a in cands if a["id"] not in similar_prev] or cands

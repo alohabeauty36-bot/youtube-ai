@@ -219,6 +219,23 @@ class Settings(BaseSettings):
     cleanup_rejected_days: float = 3  # video đã bỏ
     cache_keep_days: float = 14  # kho đệm tư liệu/ảnh AI không dùng lại trong N ngày
 
+    # --- đạo diễn dựng phim (services/director, 02/12/2026): bộ công cụ mã nguồn mở miễn phí ---
+    director_best_moment: bool = True  # PySceneDetect + OpenCV: chọn đoạn đẹp nhất của mỗi clip B-roll, không cắt ngang vết cắt
+    semantic_match: Literal["auto", "tat"] = "auto"  # OpenCLIP chấm hình khớp nghĩa lời đọc (auto = dùng nếu đã cài)
+    semantic_model: str = "ViT-B-32/laion2b_s34b_b79k"
+    shot_grammar: bool = True  # cỡ cảnh + chuyển động máy theo luật dựng phim
+    cut_on_beat: bool = True  # cắt trước câu ~0,12 s + kéo điểm cắt về phách nhạc nền
+    color_look: Literal["dien_anh", "am_ap", "lanh_cong_nghe", "tin_tuc", "tu_nhien", "tat"] = "dien_anh"
+    color_look_strength: float = 0.6  # 0..1
+    color_lut_file: str = ""  # LUT .cube riêng trong media_library/luts/ (trống = LUT tự sinh theo color_look)
+    color_vignette: bool = True
+    film_grain: bool = False
+    voice_polish: bool = True  # EQ + de-esser + nén nhẹ cho giọng đọc
+    loudness_target: float = -14.0  # LUFS (chuẩn YouTube); 0 = tắt chuẩn hoá
+    word_align: Literal["auto", "tat"] = "auto"  # stable-ts + faster-whisper: phụ đề khớp từng từ (auto = dùng nếu đã cài)
+    word_align_model: Literal["tiny", "base", "small"] = "base"
+    timeline_export: bool = True  # xuất timeline .otio (DaVinci Resolve / Kdenlive / Premiere)
+
     # --- render ---
     render_preset: str = "veryfast"
     render_burn_subtitles: bool = True

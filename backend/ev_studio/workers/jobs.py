@@ -603,6 +603,24 @@ def storyboard_job(session: Session, story: Story, p: Providers) -> dict:
     claim_info = {k: {"text": c.text, "value": c.value, "unit": c.unit} for k, c in claims.items()}
     title = sv.content["title_options"][sv.content["selected_title_index"]]["title"]
     scenes = storyboard.group_segments(segs, total)
+    cfg = get_settings()
+    from ..services.director import footage as dfoot
+    from ..services.director import grammar as dgram
+    from ..services.director import semantic as dsem
+
+    director: dict = {"notes": []}
+    if cfg.cut_on_beat and len(scenes) > 1:  # Đạo diễn: cắt trước câu + kéo điểm cắt về phách nhạc nền
+        from ..services.director import rhythm
+
+        bt, mus = None, _pick_music(story)
+        if mus:
+            try:
+                mb = rhythm.beats(Path(mus["path"]), cfg.artifacts_dir / "_beats_cache")
+                bt = rhythm.timeline_beats(mb, renderer.video_duration(Path(mus["path"])), total)
+                director["music_beats"] = len(mb)
+            except Exception as e:  # noqa: BLE001
+                director["notes"].append(f"Không dò được nhịp nhạc: {e}")
+        director["cuts"] = rhythm.refine_cuts(scenes, segs, storyboard._limits, beat_times=bt)
     pp = _plan_path(story, sv)
     doc = json.loads(pp.read_text(encoding="utf-8")) if pp.exists() else {}
     plan = {x["idx"]: x for x in doc.get("plan", [])}
@@ -678,6 +696,23 @@ def storyboard_job(session: Session, story: Story, p: Providers) -> dict:
         if ms.choice() != "tat":  # có linh vật: cảnh bình luận (linh vật lớn trên nền tối) + linh vật cạnh slide danh sách
             mascot_on = True
             comment_plan = ex.plan_comments(_slide_inputs(scenes, segs), plan, set(slides) | set(chibi_q) | set(flag_plan), total)
+    # Đạo diễn: chấm hình khớp nghĩa (OpenCLIP, nếu đã cài) + chọn khoảnh khắc đẹp nhất của clip + ngữ pháp cảnh quay
+    matcher = None
+    if assets and not ill:
+        matcher, why = dsem.matcher(cfg, cfg.artifacts_dir)
+        director["semantic"] = f"OpenCLIP {matcher.spec}" if matcher else why
+
+    def sem_score(q):
+        if matcher is None or not q:
+            return None
+        return lambda a: matcher.score(q, Path(a["path"]), a["media_type"])
+
+    fcache = cfg.artifacts_dir / "_footage_cache"
+    analyse = cfg.director_best_moment or cfg.color_look != "tat"
+    used_win: dict[str, list] = {}
+    n_best = n_analysed = 0
+    gram_rows: list[dict] = []
+    new_par = {r["idx"]: r["new_par"] for r in _slide_inputs(scenes, segs)}
     sec_no = 0
     uses: dict[str, int] = {}
     last_seen: dict[str, int] = {}
@@ -706,6 +741,7 @@ def storyboard_job(session: Session, story: Story, p: Providers) -> dict:
         ov_path = gdir / f"overlay_{sc.idx:03d}.png"
         bg_asset = None
         motion = renderer.MOTIONS[sc.idx % len(renderer.MOTIONS)]
+        gram_kind = None  # loại nền được Đạo diễn chọn chuyển động máy (chỉ nền tư liệu / tranh / đồ họa thường)
         slide = slides.get(sc.idx) if kind in ("broll", "keypoint", "question") else None
         comment_m = None
         if sc.idx in comment_plan and not slide and kind in ("broll", "keypoint", "question"):
@@ -823,7 +859,7 @@ def storyboard_job(session: Session, story: Story, p: Providers) -> dict:
                           "path": str(il.framing(Path(drawn["path"]), n_use, gdir / f"frame_{drawn['id'][:8]}_{n_use % len(il.CROPS)}.jpg"))}
             else:
                 bg_asset = storyboard.pick_background(sc.idx, pl.get("query_en"), assets, by_query, uses, last_seen,
-                                                      prev_id=prev_bg_id, near=near)
+                                                      prev_id=prev_bg_id, near=near, score=sem_score(pl.get("query_en")))
             if drawn is not None:
                 pass
             elif bg_asset is not None:
@@ -838,9 +874,36 @@ def storyboard_job(session: Session, story: Story, p: Providers) -> dict:
                 rf = storyboard.reframe_for(n_use)
                 if rf:
                     bg["reframe"] = rf
+                need = sc.end - sc.start
+                if bg["kind"] == "video" and analyse:  # Đạo diễn "xem" clip: đoạn đẹp nhất, không cắt ngang vết cắt của clip
+                    fa = dfoot.analyze(Path(bg_asset["path"]), fcache)
+                    n_analysed += bool(fa)
+                    if fa and cfg.director_best_moment:
+                        persec = None
+                        if matcher is not None and pl.get("query_en"):
+                            try:
+                                persec = matcher.per_second(pl["query_en"], Path(bg_asset["path"]), "video")
+                            except Exception:  # noqa: BLE001
+                                persec = None
+                        bw = dfoot.best_window(fa, need, used_win.get(bg_asset["id"]), persec)
+                        if bw:
+                            bg["offset"], bg["moment_score"] = bw[0], round(bw[1], 3)
+                            n_best += 1
+                    st = dfoot.window_stats(fa, bg["offset"], need)
+                    if st:
+                        bg["stats"] = {k: round(v, 4) for k, v in st.items()}
+                        bg["static"] = st["motion"] < dgram.STATIC_MOTION
+                    used_win.setdefault(bg_asset["id"], []).append((bg["offset"], bg["offset"] + need))
+                elif bg["kind"] == "image" and analyse:
+                    st = dfoot.image_stats(Path(bg_asset["path"]))
+                    if st:
+                        bg["stats"] = {k: round(v, 4) for k, v in st.items()}
             else:  # nền đồ họa: đổi tông theo cảnh (12 biến thể) để không lặp 5 hình
                 bg = {"kind": "graphic", "path": str(graphics.backdrop(gdir / f"backdrop_{sc.idx % 12}.png", sc.idx % 12)), "motion": motion}
             prev_bg_id = bg_asset["id"] if bg_asset is not None else None
+            if kind not in ("cartoon", "flag"):
+                gram_kind = bg["kind"]
+                bg["shot"] = dgram.shot_of(pl.get("query_en"), pl.get("shot"))
             if slide and slide["type"] == "section":  # thẻ chia đoạn "#2. …" trên video nền làm tối
                 sec_no += 1
                 overlay = ex.overlay_section(ov_path, sec_no, slide["title"], brand, demo)
@@ -891,6 +954,9 @@ def storyboard_job(session: Session, story: Story, p: Providers) -> dict:
                                                 "query": pl.get("query_en"), "internal_graphic": bg_asset is None},
                           image_path=str(prev)))
         session.add(scene_rows[-1])
+        if gram_kind:
+            gram_rows.append({"row": len(scene_rows) - 1, "kind": gram_kind, "shot": bg.get("shot"),
+                              "section_start": bool(new_par.get(sc.idx)), "static": bool(bg.get("static"))})
         types[kind] = types.get(kind, 0) + 1
         rows.append({"idx": sc.idx, "kind": kind,
                      "bg_id": (bg_asset["id"] + (f"#{uses[bg_asset['id']] % 7}" if ill else "")) if bg_asset else None,
@@ -899,6 +965,18 @@ def storyboard_job(session: Session, story: Story, p: Providers) -> dict:
                      "dhash": by_aid.get(bg_asset["id"], {}).get("dhash") if bg_asset else None,
                      "start": sc.start, "end": sc.end, "source_badge": badge, "text": sc.text})
         previews.append(prev)
+    if cfg.shot_grammar and gram_rows:  # Đạo diễn: chuyển động máy theo cỡ cảnh, không cắt giữa hai chuyển động ngược chiều
+        moves = dgram.plan_moves(gram_rows)
+        for g, m in zip(gram_rows, moves):
+            if m == "none":
+                continue
+            row = scene_rows[g["row"]]
+            row.payload = {**row.payload, "bg": {**(row.payload.get("bg") or {}), "motion": m}}
+        director["moves"] = {m: moves.count(m) for m in sorted(set(moves))}
+        director["shots"] = {k: sum(1 for g in gram_rows if g["shot"] == k) for k in dgram.SHOTS}
+    director.update({"best_moment": n_best, "clips_analysed": n_analysed,
+                     "static_pushed": sum(1 for g in gram_rows if g["static"])})
+    (gdir / "director_plan.json").write_text(json.dumps(director, ensure_ascii=False, indent=1), encoding="utf-8")
     mascot_n = _place_mascot(scene_rows, rows)
     session.flush()
     rep = vv.report(rows, recent=recent, dropped_near=len(dropped_near))
@@ -911,7 +989,8 @@ def storyboard_job(session: Session, story: Story, p: Providers) -> dict:
     (gdir / "visual_report.json").write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
     return {"scenes": len(scenes), "types": types, "with_footage": with_footage,
             "footage_ratio": round(with_footage / max(1, len(scenes)), 2), "planner": doc.get("planner"),
-            "variety_score": rep["score"], "unique_visuals": rep["unique_visuals"], "mascot_scenes": mascot_n}
+            "variety_score": rep["score"], "unique_visuals": rep["unique_visuals"], "mascot_scenes": mascot_n,
+            "director": {k: director[k] for k in ("cuts", "best_moment", "semantic") if k in director}}
 
 
 def _place_mascot(scene_rows: list, rows: list[dict]) -> int:
@@ -1056,25 +1135,53 @@ def render_job(session: Session, story: Story, p: Providers) -> dict:
     durs = [sc.end_seconds - sc.start_seconds for sc in scenes]
     cuts = (transitions.plan_cuts([sc.visual_type for sc in scenes], durs, story.id)
             if transitions.enabled_for(_style(story), s) else {})
+    from ..services import director as dtools
+    from ..services.director import grade as dgrade
+
+    report: dict = {"toolkit": dtools.status()}
+    sp = story_dir(story) / f"scenes_v{sv.version}" / "director_plan.json"
+    if sp.exists():
+        report["storyboard"] = json.loads(sp.read_text(encoding="utf-8"))
+    lut = None
+    # tranh vẽ tay (hoat_hinh) giữ nguyên màu của tranh: không chỉnh màu kiểu phim
+    grade_on = s.color_look != "tat" and _style(story) != "hoat_hinh"
+    if grade_on:  # Đạo diễn: đồng bộ màu giữa các clip + look chung (LUT 3D) cho nền tư liệu
+        try:
+            lut = dgrade.lut_for(s, s.artifacts_dir, s.media_library_dir)
+        except Exception as e:  # noqa: BLE001
+            report.setdefault("notes", []).append(f"Không tạo được LUT: {e}")
+        report["color"] = {"look": s.color_look, "lut": lut.name if lut else None, "strength": s.color_look_strength,
+                           "graded_scenes": 0}
     for k, sc in enumerate(scenes):
         clip = clips_dir / f"clip_{sc.idx:03d}.mp4"
         if not clip.exists():
             bg = (sc.payload or {}).get("bg")
             if bg:
                 ov = sc.payload.get("overlay")
+                look = None
+                if grade_on and bg.get("kind") in ("video", "image") and sc.visual_type not in ("cartoon", "flag"):
+                    look = dgrade.chain(bg.get("stats"), lut, vignette=s.color_vignette, grain=s.film_grain,
+                                        esc=renderer._ff_escape)
+                    report["color"]["graded_scenes"] += 1
                 renderer.render_layered_clip(bg, Path(ov) if ov else None, sc.end_seconds - sc.start_seconds, clip, s.render_fps,
-                                             leaks=transitions.leaks_for(k, cuts, durs) or None)
+                                             leaks=transitions.leaks_for(k, cuts, durs) or None, look=look)
             else:  # cảnh dựng bằng phiên bản cũ
                 renderer.render_scene_clip(Path(sc.image_path), sc.end_seconds - sc.start_seconds, clip,
                                            ken_burns=True, fps=s.render_fps)
         clips.append(clip)
-    cues = subtitles.build_cues(segs)
+    audio = Path(story_dir(story) / f"audio_v{sv.version}" / "narration.wav")
+    words = None
+    if s.word_align != "tat":  # Đạo diễn: phụ đề khớp từng từ (stable-ts + faster-whisper, nếu đã cài)
+        from ..services.director import align as dalign
+
+        words, note = dalign.word_times(audio, segs, s.word_align_model) if audio.exists() else (None, "chưa có file giọng đọc")
+        report["subtitles"] = {"word_aligned": bool(words), "note": note}
+    cues = subtitles.build_cues(segs, words)
     srt = subtitles.write_srt(cues, d / "subtitles.vi.srt")
     from ..services.media import mascot as ms
 
     ass = subtitles.write_ass(cues, d / "subtitles.vi.ass", style=s.subtitle_style,
                               right_busy=ms.busy_ranges(scenes), margin_r=ms.SUB_MARGIN_R)
-    audio = Path(story_dir(story) / f"audio_v{sv.version}" / "narration.wav")
     music = _pick_music(story)
     (d / "music.json").write_text(json.dumps({"music": music, "volume_db": s.music_volume_db}, ensure_ascii=False), encoding="utf-8")
     sfx_path, sfx_n = None, 0
@@ -1086,7 +1193,11 @@ def render_job(session: Session, story: Story, p: Providers) -> dict:
         if ev:
             sfx_path = fx.build_track(ev, scenes[-1].end_seconds if scenes else 0.0, d / "sfx.wav", s.sfx_volume_db)
     final = renderer.compose(clips, audio, ass, d / "final_1080p.mp4", d,
-                             music=Path(music["path"]) if music else None, music_db=s.music_volume_db, sfx=sfx_path)
+                             music=Path(music["path"]) if music else None, music_db=s.music_volume_db, sfx=sfx_path, report=report)
+    report["audio"] = {"voice_polish": s.voice_polish, "loudness": report.pop("loudness", None)}
+    if s.timeline_export:  # Đạo diễn: giao timeline cho người dựng (DaVinci Resolve / Kdenlive / Premiere)
+        report["timeline"] = _export_timeline(session, story, sv, scenes, clips_dir, d, audio, music, sfx_path)
+    (d / "director_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
     prev = renderer.preview_360p(final, d / "preview_360p.mp4")
     r = Render(story_id=story.id, script_version_id=sv.id, path=str(final), preview_path=str(prev),
                subtitle_srt_path=str(srt), subtitle_ass_path=str(ass), audio_path=str(audio), sha256=file_sha256(final),
@@ -1094,7 +1205,35 @@ def render_job(session: Session, story: Story, p: Providers) -> dict:
     session.add(r)
     session.flush()
     story.current_render_id = r.id
-    return {"render_id": r.id, "path": str(final), "music": bool(music), "light_leaks": len(cuts), "sound_effects": sfx_n}
+    return {"render_id": r.id, "path": str(final), "music": bool(music), "light_leaks": len(cuts), "sound_effects": sfx_n,
+            "director": {"look": (report.get("color") or {}).get("look"), "word_aligned": (report.get("subtitles") or {}).get("word_aligned"),
+                         "lufs": ((report["audio"].get("loudness") or {}).get("after") or {}).get("input_i"),
+                         "timeline": bool(report.get("timeline"))}}
+
+
+def _export_timeline(session: Session, story: Story, sv: ScriptVersion, scenes: list, clips_dir: Path, d: Path, audio: Path,
+                     music: dict | None, sfx_path: Path | None) -> str | None:
+    """timeline.otio cạnh bản dựng: tư liệu gốc + lớp chữ + cảnh đã dựng + giọng/nhạc/hiệu ứng + marker đầu mỗi đoạn văn."""
+    from ..services.director import timeline as dtl
+
+    if not dtl.available():
+        return None
+    par = {t.segment_key: t.paragraph_idx for t in session.scalars(select(TTSSegment).where(TTSSegment.script_version_id == sv.id))}
+    rows, markers, prev_par = [], [], None
+    for sc in scenes:
+        p_ = par.get((sc.narration_segment_ids or [None])[0])
+        if p_ is not None and p_ != prev_par:
+            markers.append((sc.start_seconds, (sc.payload or {}).get("caption") or f"Đoạn {p_ + 1}"))
+            prev_par = p_
+        rows.append({"idx": sc.idx, "start": sc.start_seconds, "end": sc.end_seconds, "bg": (sc.payload or {}).get("bg"),
+                     "overlay": (sc.payload or {}).get("overlay"), "clip": str(clips_dir / f"clip_{sc.idx:03d}.mp4"),
+                     "label": f"{sc.idx:03d} {sc.visual_type}"})
+    title = sv.content["title_options"][sv.content["selected_title_index"]]["title"]
+    total = scenes[-1].end_seconds if scenes else 0.0
+    mp = Path(music["path"]) if music else None
+    out = dtl.export(d / "timeline.otio", title=title, fps=get_settings().render_fps, total=total, scenes=rows, narration=audio,
+                     music=mp, sfx=sfx_path, markers=markers, music_len=renderer.video_duration(mp) if mp else None)
+    return str(out) if out else None
 
 
 # ------------------------------------------------------------------ 9. SEO + thumbnail
@@ -1237,6 +1376,14 @@ def qa_job(session: Session, story: Story, p: Providers) -> dict:
         res["checks"].append({"name": f"Hình ảnh đa dạng (≥ {vr_good()} điểm)", "ok": bool(vr.get("good")), "blocking": False,
                               "detail": f"{vr['score']} điểm · {vr['unique_visuals']} hình khác nhau / {vr['body_scenes']} cảnh"
                                         + (f" · {'; '.join(vr['notes'][:2])}" if vr.get("notes") else "")})
+    dr = Path(r.path).parent / "director_report.json"
+    if dr.exists():  # chỉ CẢNH BÁO: độ to bản mix so với chuẩn YouTube (Đạo diễn — director/audio.py)
+        loud = ((_json.loads(dr.read_text(encoding="utf-8")).get("audio") or {}).get("loudness") or {})
+        after = (loud.get("after") or {}).get("input_i")
+        if after is not None:
+            tgt = float(loud.get("target") or s.loudness_target)
+            res["checks"].append({"name": f"Âm lượng chuẩn YouTube ({tgt:.0f} LUFS ±1,5)", "ok": abs(after - tgt) <= 1.5,
+                                  "blocking": False, "detail": f"{after:.1f} LUFS, đỉnh {(loud['after'].get('input_tp')):.1f} dBTP"})
     from ..services import quality_gates as qg
 
     if not res["passed"] and qg.skip_on():  # "Bỏ qua mọi kiểm tra": lỗi Media QA thành cảnh báo (trừ mục không bỏ được)

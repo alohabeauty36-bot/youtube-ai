@@ -23,6 +23,7 @@ python run.py          # Windows: bấm đúp start.bat (hoặc: py run.py) · m
 | Tuỳ chọn | Ý nghĩa |
 |---|---|
 | `--with-tts` | Cài thêm VieNeu-TTS để dùng giọng đọc thật (CPU) |
+| `--with-director-ai` | Cài phần AI của bộ Đạo diễn dựng phim: OpenCLIP (hình khớp nghĩa) + stable-ts (phụ đề từng từ) — mục 3e |
 | `--port 8020` | Đổi cổng (mặc định 8010) |
 | `--host 0.0.0.0` | Cho máy khác trong mạng truy cập. Khi đó **bắt buộc** đặt mật khẩu chủ kênh |
 | `--no-browser` | Không tự mở trình duyệt |
@@ -61,7 +62,7 @@ Giữ nguyên: cấu hình và key đã nhập, **sổ cái ngân sách** (tiề
 
 **Truy cập:** khi mở trên chính máy chạy ứng dụng (127.0.0.1), bạn không cần mật khẩu. Khi truy cập từ máy khác, ứng dụng yêu cầu mật khẩu chủ kênh hoặc biên tập viên. Nếu ứng dụng nằm sau reverse proxy, các request có header proxy **không** được tin là truy cập cục bộ.
 
-**Dành cho lập trình viên:** `make test` chạy 277 test. `make demo` chạy toàn tuyến DEMO 10 phút. Docker: `docker compose up -d --build` (Postgres + Redis + worker VieNeu), rồi mở http://localhost:8010.
+**Dành cho lập trình viên:** `make test` chạy 326 test. `make demo` chạy toàn tuyến DEMO 10 phút. Docker: `docker compose up -d --build` (Postgres + Redis + worker VieNeu), rồi mở http://localhost:8010.
 
 ### Windows 11
 Nên dùng WSL2 (Ubuntu) với Docker Desktop. Cách native cũng chạy được với Python 3.12, FFmpeg (gyan.dev, có libass) và `pip install vieneu` (CPU/ONNX). GPU CUDA trên Windows cần cài `torch==2.8.0` cu128 trước, theo README của VieNeu.
@@ -161,6 +162,31 @@ Thiết lập → tab Claude → **Ai viết kịch bản** = `claude_web` (mặ
 - **Điểm đa dạng hình ảnh** (0–100, đạt ≥ 70): số hình khác nhau / số cảnh, % cảnh có tư liệu thật, % không trùng video cũ, cảnh liền nhau không giống nhau. Hiện ở trang **Kiểm duyệt** kèm **dải ảnh mọi cảnh** (viền đỏ = cảnh trùng hình) và một dòng cảnh báo trong Media QA — chỉ cảnh báo, không chặn video.
 - **Thuyết phục hơn**: 45 giây đầu cắt cảnh nhanh (3–5 giây/cảnh); lời đọc nhắc tên báo ("theo VnExpress…") thì màn hình hiện nhãn **THEO VNEXPRESS** góc trên trái.
 - **Tiêu đề giật tít** (Thiết lập → Biên tập & thời lượng → `title_style`, mặc định `giat_tit`): Phòng Biên kịch nhận thêm công thức tiêu đề (câu hỏi mở / nghịch lý / hệ quả cụ thể, 45–70 ký tự, từ khoá đứng đầu, từ gợi tò mò) và cách mở đầu 15 giây + vòng lặp tò mò; app chấm điểm 3 tiêu đề (`services/hooks.py`) và tự chọn tiêu đề điểm cao nhất. Trang Kiểm duyệt hiện điểm + lý do từng tiêu đề và nút **Dùng tiêu đề này** (trước khi tải lên). Tiêu đề vẫn phải đúng nội dung: YouTube phạt tiêu đề gây hiểu lầm. `can_bang` = gợi tò mò vừa phải.
+
+## 3e. 🎬 Đạo diễn dựng phim — bộ công cụ mã nguồn mở miễn phí (02/12/2026)
+Agent dựng video (`services/director/`) làm thêm những việc một người dựng phim thật làm, mỗi việc dùng thư viện mã nguồn mở
+tốt nhất hiện có, chạy trên CPU, không tốn phí. Cấu hình ở **Thiết lập → 🎬 Đạo diễn dựng phim** (nút *Kiểm tra* cho biết công cụ
+nào đã cài). Mọi công cụ có đường lùi: thiếu thư viện / lỗi → dựng như trước và ghi lý do, không chặn video.
+
+| Việc của đạo diễn | Công cụ (giấy phép) | Kết quả trên video |
+|---|---|---|
+| **Chọn khoảnh khắc đẹp nhất** của mỗi clip B-roll | [PySceneDetect](https://github.com/Breakthrough/PySceneDetect) (BSD-3) + [OpenCV](https://github.com/opencv/opencv) (Apache-2) | App "xem" từng clip: tìm vết cắt bên trong clip, đo độ nét / sáng / chuyển động, lấy đoạn đẹp nhất — không cắt ngang vết cắt của clip gốc, tránh đoạn fade đen, mờ, rung. Dùng lại clip thì lấy đoạn chưa dùng. |
+| **Hình khớp nghĩa lời đọc** | [OpenCLIP](https://github.com/mlfoundations/open_clip) (MIT) — phần AI | AI nhìn từng khung hình và chấm mức khớp với mô tả cảnh → chọn tư liệu và đoạn khớp nhất, không chỉ dựa vào tag người đăng gõ. |
+| **Ngữ pháp cảnh quay** | luật dựng phim | Phòng Đạo diễn gắn cỡ cảnh (toàn / trung / cận / chi tiết / flycam), đầu đoạn mở bằng cảnh toàn. Ảnh tĩnh: cảnh toàn lia chậm, cảnh cận đẩy máy vào; không cắt giữa hai chuyển động ngược chiều; một đoạn giữ một hướng lia. Clip đứng im được đẩy máy chậm. |
+| **Cắt trước câu + cắt theo nhịp nhạc** | [librosa](https://github.com/librosa/librosa) (ISC) nếu có, không thì bộ dò nhịp numpy | Hình đổi ~0,12 giây trước khi câu mới bắt đầu; có nhạc nền thì điểm cắt rơi đúng phách. Cảnh vẫn 3–9 giây. |
+| **Chỉnh màu** | FFmpeg `lut3d` + LUT 3D app tự sinh (không bản quyền) | Clip nhiều nguồn được đồng bộ sáng/độ tươi rồi phủ chung một look: `dien_anh` (mặc định, xanh ngọc–cam), `am_ap`, `lanh_cong_nghe`, `tin_tuc`, `tu_nhien`; vignette nhẹ, hạt phim tuỳ chọn; LUT `.cube` riêng đặt ở `media_library/luts/`. Chữ, slide giữ màu gốc. |
+| **Âm thanh phòng mix** | FFmpeg (EQ, de-esser, compressor, loudnorm EBU R128 2 lượt) | Giọng đọc rõ, đều; cả bản mix chuẩn **-14 LUFS**, đỉnh ≤ -1,5 dBTP (chuẩn YouTube). Media QA có dòng cảnh báo ⚠️ nếu lệch. |
+| **Phụ đề khớp từng từ** | [stable-ts](https://github.com/jianfch/stable-ts) (MIT) + [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (MIT) — phần AI | Karaoke sáng đúng lúc từng từ được đọc (trước đây chia theo số ký tự). |
+| **Giao timeline cho người dựng** | [OpenTimelineIO](https://github.com/AcademySoftwareFoundation/OpenTimelineIO) (Apache-2) | Mỗi bản dựng kèm `timeline.otio` (nút **⬇️ Timeline DaVinci Resolve** ở trang Kiểm duyệt): tư liệu gốc đúng đoạn app chọn, lớp chữ, cảnh đã dựng, giọng, nhạc, hiệu ứng, marker từng đoạn. Mở bằng DaVinci Resolve miễn phí (File → Import → Timeline…) hoặc Kdenlive để sửa tay. |
+
+- **Cài đặt:** phần lõi (PySceneDetect, OpenCV, OpenTimelineIO) tự cài cùng app. **Phần AI** (OpenCLIP + stable-ts + faster-whisper + librosa,
+  ~1–2 GB kèm PyTorch CPU và model tải lần đầu): Windows bấm đúp **`start-dao-dien-ai.bat`** (cài luôn giọng đọc thật), hoặc
+  `python run.py --with-director-ai`. Chưa cài phần AI thì 2 tính năng AI tự tắt, các tính năng khác vẫn chạy.
+- Trang **Kiểm duyệt** có thẻ **🎬 Đạo diễn dựng phim**: số cảnh lấy khoảnh khắc đẹp nhất, số điểm cắt trước câu / theo nhịp, cỡ cảnh,
+  look màu, LUFS trước/sau, phụ đề khớp từ hay ước lượng. Chi tiết: `render_v<N>/director_report.json`.
+- Tham khảo khi chọn công cụ: các hệ agent dựng video mã nguồn mở nổi bật 2026 ([video-use](https://github.com/browser-use/video-use),
+  [OpenMontage](https://github.com/calesthio/OpenMontage)) đều dựa trên FFmpeg + phụ đề theo từng từ + tự soát sau khi dựng; app
+  dùng cùng hướng nhưng chỉ lấy thư viện giấy phép thoáng (MIT/BSD/Apache) và chạy được trên máy Windows không GPU.
 
 ## 3b. Ngân sách AI và bộ não phòng ban
 
@@ -263,12 +289,13 @@ backend/ev_studio/
   state_machine.py       DISCOVERED → … → EDITOR_REVIEW → APPROVED_PRIVATE / REVISION_REQUESTED / REJECTED / PUBLISHED_MANUALLY_OBSERVED
   services/              sources, ranker, fact_checker, claude_writer, script_qa, tts/, media/, storyboard,
                          subtitles, renderer, thumbnail, seo, media_qa, youtube/, telegram/
+  services/director/     Đạo diễn dựng phim: footage, semantic, grammar, rhythm, grade, audio, align, timeline (mục 3e)
 prompts/youtube_script_10min.md   Mục III nguyên văn (Claude đọc từ file, không hard-code)
 prompts/pillars/P1|P2|P3.md       hồ sơ trụ cột
 prompts/reference/…               Mục IV nguyên văn (tham khảo văn phong)
 frontend/                         Next.js 15 + TypeScript (xuất tĩnh → backend/ev_studio/web_dist, backend phục vụ)
 migrations/                       Alembic
-tests/                            277 test
+tests/                            326 test
 run.py, start.bat, start.sh       chạy bằng một lệnh
 backend/ev_studio/runtime_config.py  cấu hình API lưu mã hoá trong DB
 backend/ev_studio/agents/            Ban Tài chính (budget, pricing) + bộ não phòng ban (brain, memory, teachers, learning, writer) + Ban Tăng trưởng (growth)
@@ -294,8 +321,8 @@ backend/ev_studio/error_log.py       Nhật ký lỗi: WARNING+ của ev_studio.
 
 ## 6. Giới hạn đã biết (trung thực)
 - Chưa chạy với credential thật (Anthropic, Google OAuth, Telegram, Pixabay, Pexels) và chưa có model weights VieNeu. Các adapter thật đã được viết đúng API và test bằng mock HTTP, nhưng nghiệm thu thật vẫn là **BLOCKED_BY_CREDENTIALS**.
-- Chưa tích hợp forced alignment tiếng Việt. Phụ đề căn theo mốc thời gian thật của từng segment TTS.
+- Phụ đề khớp từng từ (stable-ts) chỉ chạy khi đã cài phần AI của bộ Đạo diễn; chưa thử với giọng VieNeu thật. Không cài thì phụ đề căn theo mốc thời gian thật của từng segment TTS.
+- Chọn khoảnh khắc đẹp nhất / chỉnh màu / chuẩn âm lượng đã test trên clip tổng hợp; chưa chạy với tư liệu Pixabay thật. OpenCLIP chưa chạy thật ở máy build (không tải được model).
 - Chưa có vision tự kiểm tra mẫu xe trong ảnh. Ảnh gắn mẫu xe khác chủ đề tự động bị dán nhãn "minh họa"; ảnh không ghi mẫu xe cũng bị coi là minh họa.
-- Ken Burns chỉ áp dụng cho cảnh ảnh thật. Chưa trộn nhạc nền.
 - Dashboard dùng CSS thuần thay cho Tailwind, để giảm phụ thuộc build.
 - `run.py` đã được chạy thử trên Linux từ thư mục sạch (tạo `.venv`, cài thư viện, migrate, phục vụ giao diện). Chưa thử trên máy Windows thật; đường dẫn FFmpeg, font và venv đã được viết để chạy được trên Windows.

@@ -205,4 +205,25 @@ def test_ai_images(s: Settings, generators: dict | None = None) -> dict:
     return (_ok if good else _fail)(msg, providers=results)
 
 
-TESTS = {"ai_images": test_ai_images, "anthropic": test_anthropic, "telegram": test_telegram, "pexels": test_pexels, "pixabay": test_pixabay, "media": test_media, "tts": test_tts, "youtube": test_youtube}
+def test_director(s: Settings) -> dict:
+    """Bộ công cụ Đạo diễn dựng phim: thư viện nào đã cài + chạy thử dò vết cắt (PySceneDetect) và tạo LUT màu."""
+    import numpy as np
+
+    from .director import footage, grade, status
+
+    st = status()
+    tools = "; ".join(("✅ " if t["installed"] else "⬜ ") + t["label"] for t in st["tools"])
+    try:
+        frames = np.zeros((24, footage.H, footage.W, 3), np.uint8)
+        frames[12:] = 200
+        cut_ok = bool(footage.detect_cuts(frames))
+        lut = grade.lut_for(s, s.artifacts_dir, s.media_library_dir) if s.color_look not in ("tat", "tu_nhien") else None
+    except Exception as e:  # noqa: BLE001
+        return _fail(f"Lỗi chạy thử: {redact(str(e))[:200]}. {tools}", **st)
+    msg = f"{tools}. Dò vết cắt: {'đạt' if cut_ok else 'không thấy'}; LUT màu: {lut.name if lut else 'không dùng'}."
+    if st["hint"]:
+        msg += " " + st["hint"]
+    return (_ok if st["core_ok"] and cut_ok else _fail)(msg, **st)
+
+
+TESTS = {"director": test_director, "ai_images": test_ai_images, "anthropic": test_anthropic, "telegram": test_telegram, "pexels": test_pexels, "pixabay": test_pixabay, "media": test_media, "tts": test_tts, "youtube": test_youtube}

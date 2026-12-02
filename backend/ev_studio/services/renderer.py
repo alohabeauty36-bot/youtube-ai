@@ -57,24 +57,30 @@ def _zoompan(motion: str, frames: int, fps: int, per_frame: bool = False) -> str
         z, x, y = "1.12", f"(iw-iw/zoom)*on/{n}", "ih/2-(ih/zoom/2)"
     elif motion == "pan_left":
         z, x, y = "1.12", f"(iw-iw/zoom)*(1-on/{n})", "ih/2-(ih/zoom/2)"
+    elif motion == "push":  # đẩy máy chậm (clip B-roll đứng im — director/grammar.py)
+        z, x, y = f"1+0.06*on/{n}", "iw/2-(iw/zoom/2)", "ih/2-(ih/zoom/2)"
     else:
         z, x, y = f"1.02+0.12*on/{n}", "iw/2-(iw/zoom/2)", "ih/2-(ih/zoom/2)"
     return (f"scale=2496:1404:force_original_aspect_ratio=increase,crop=2496:1404,"
             f"zoompan=z='{z}':x='{x}':y='{y}':d={1 if per_frame else n}:s=1920x1080:fps={fps}")
 
 
-def render_layered_clip(bg: dict, overlay: Path | None, duration: float, out: Path, fps: int, leaks: dict | None = None) -> Path:
+def render_layered_clip(bg: dict, overlay: Path | None, duration: float, out: Path, fps: int, leaks: dict | None = None,
+                        look: str | None = None) -> Path:
     """Một cảnh = nền chuyển động (video B-roll / ảnh Ken Burns / đồ họa Ken Burns) + lớp phủ RGBA trượt vào.
-    bg = {"kind": "video"|"image"|"graphic", "path": str, "offset": giây, "motion": ..., "dim": 0..1}"""
+    bg = {"kind": "video"|"image"|"graphic", "path": str, "offset": giây, "motion": ..., "dim": 0..1}
+    look = chuỗi filter chỉnh màu của Đạo diễn (director/grade.py) cho nền tư liệu; None = chỉnh nhẹ mặc định."""
     frames = max(1, round(duration * fps))
     dim = float(bg.get("dim") or 0)
-    grade = f",eq=brightness={-0.25 * dim:.3f}:saturation={1.08 - 0.3 * dim:.3f}" if dim else ",eq=saturation=1.06:contrast=1.03"
+    dim_eq = f",eq=brightness={-0.25 * dim:.3f}:saturation={1.08 - 0.3 * dim:.3f}" if dim else ""
+    grade = ("," + look + dim_eq) if look else (dim_eq or ",eq=saturation=1.06:contrast=1.03")
     if bg["kind"] == "video":
         inp = ["-ss", f"{float(bg.get('offset') or 0):.2f}", "-stream_loop", "-1", "-i", str(bg["path"])]
         rf = REFRAME_CROP.get(bg.get("reframe") or "")
         fit = (f"scale=2496:1404:force_original_aspect_ratio=increase,crop=1920:1080:{rf[0]}:{rf[1]}" if rf
                else "scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080")
-        vf = f"[0:v]{fit},setsar=1,fps={fps}{grade},format=yuv420p[bg]"
+        push = f",{_zoompan('push', frames, fps, per_frame=True)}" if bg.get("motion") == "push" else ""
+        vf = f"[0:v]{fit},setsar=1,fps={fps}{push},setsar=1{grade},format=yuv420p[bg]"
     elif bg["kind"] == "drawn":  # tranh vẽ tay: giấy → nét chì quét dần → màu loang vào → Ken Burns
         t_in = f"{duration + 1.5:.2f}"
         inp = ["-loop", "1", "-t", t_in, "-i", str(bg["paper"]), "-loop", "1", "-t", t_in, "-i", str(bg["sketch"]),
@@ -220,8 +226,11 @@ def still_from_video(path: Path, at: float, out: Path) -> Path | None:
 
 
 def compose(scene_clips: list[Path], audio: Path, subtitles_ass: Path | None, out: Path, work: Path,
-            music: Path | None = None, music_db: float = -20.0, sfx: Path | None = None) -> Path:
-    """Ghép clip cảnh + giọng đọc (+ nhạc nền tự nhún khi có giọng) (+ rãnh hiệu ứng âm thanh) + phụ đề gắn cứng."""
+            music: Path | None = None, music_db: float = -20.0, sfx: Path | None = None, report: dict | None = None) -> Path:
+    """Ghép clip cảnh + giọng đọc (làm đẹp giọng) (+ nhạc nền tự nhún khi có giọng) (+ rãnh hiệu ứng âm thanh) + phụ đề gắn
+    cứng, rồi chuẩn hoá độ to cả bản mix về chuẩn YouTube (director/audio.py). report (tuỳ chọn) nhận số đo âm lượng."""
+    from .director import audio as dau
+
     s = get_settings()
     work.mkdir(parents=True, exist_ok=True)
     lst = work / "concat.txt"
@@ -231,9 +240,11 @@ def compose(scene_clips: list[Path], audio: Path, subtitles_ass: Path | None, ou
         vf.append(f"subtitles='{_ff_escape(subtitles_ass)}':fontsdir='{_ff_escape(Path(s.font_path).parent)}'")
     tmp = out.with_suffix(".tmp.mp4")
     cmd = ["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(lst), "-i", str(audio)]
-    if music is not None or sfx is not None:
+    vchain = dau.voice_chain(s)
+    if music is not None or sfx is not None or vchain:
         fmt = "aformat=sample_rates=48000:channel_layouts=stereo"
-        parts = [f"[0:v]{','.join(vf)}[v]", f"[1:a]{fmt}" + (",asplit=2[voice][key]" if music is not None else "[voice]")]
+        voice = f"[1:a]{fmt}" + (f",{vchain}" if vchain else "")
+        parts = [f"[0:v]{','.join(vf)}[v]", voice + (",asplit=2[voice][key]" if music is not None else "[voice]")]
         mix, k = ["[voice]"], 2
         if music is not None:
             # nhạc nền lặp lại, nhỏ hơn giọng music_db dB, tự "nhún" xuống thêm khi có giọng đọc (sidechain)
@@ -247,13 +258,21 @@ def compose(scene_clips: list[Path], audio: Path, subtitles_ass: Path | None, ou
             parts.append(f"[{k}:a]{fmt}[fx]")
             mix.append("[fx]")
             k += 1
-        parts.append(f"{''.join(mix)}amix=inputs={len(mix)}:duration=first:normalize=0,alimiter=limit=0.89[a]")  # chặn đỉnh -1 dB
+        if len(mix) > 1:
+            parts.append(f"{''.join(mix)}amix=inputs={len(mix)}:duration=first:normalize=0,alimiter=limit=0.89[a]")  # chặn đỉnh -1 dB
+        else:
+            parts[-1] = parts[-1].replace("[voice]", ",alimiter=limit=0.89[a]")
         cmd += ["-filter_complex", ";".join(parts), "-map", "[v]", "-map", "[a]"]
     else:
         cmd += ["-map", "0:v:0", "-map", "1:a:0", "-vf", ",".join(vf)]
     _run(cmd + ["-c:v", "libx264", "-preset", s.render_preset, "-crf", "21", "-profile:v", "high", "-pix_fmt", "yuv420p",
                 "-r", str(s.render_fps), "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
                 "-shortest", "-movflags", "+faststart", str(tmp)])
+    target = float(getattr(s, "loudness_target", -14.0) or 0)
+    if target < 0:  # chuẩn hoá độ to 2 lượt (EBU R128); lỗi thì giữ bản mix
+        res = dau.master(tmp, tmp, target=target)
+        if report is not None:
+            report["loudness"] = res
     os.replace(tmp, out)
     return out
 

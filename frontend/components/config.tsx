@@ -21,6 +21,7 @@ const TAB_META: Record<string, { label: string; section: string }> = {
   ai_images: { label: "Ảnh AI (Cloudflare · fal.ai)", section: "Kết nối dịch vụ" },
   editorial: { label: "Biên tập & thời lượng", section: "Sản xuất video" },
   render: { label: "Dựng video & job", section: "Sản xuất video" },
+  director: { label: "🎬 Đạo diễn dựng phim", section: "Sản xuất video" },
   thumbnail: { label: "Thumbnail", section: "Sản xuất video" },
   essay: { label: "Phòng Bài luận", section: "Sản xuất video" },
   ref: { label: "Kênh mẫu", section: "Sản xuất video" },
@@ -37,7 +38,7 @@ const statusKind = (v?: string) => v === "CONFIGURED" ? "ok" : v === "DEMO" || v
 const STATUS_TEXT: Record<string, string> = { CONFIGURED: "đã kết nối", DEMO: "DEMO", OFF: "đang tắt", NOT_SET: "chưa nhập key",
   BLOCKED_BY_CREDENTIALS: "thiếu key" };
 
-const TEST_FOR: Record<string, string> = { anthropic: "anthropic", tts: "tts", youtube: "youtube", telegram: "telegram", media: "media", ai_images: "ai_images" };
+const TEST_FOR: Record<string, string> = { anthropic: "anthropic", tts: "tts", youtube: "youtube", telegram: "telegram", media: "media", ai_images: "ai_images", director: "director" };
 const SOURCE: Record<string, [string, any]> = { ui: ["đã lưu trong giao diện", "ok"], env: ["từ file .env", "info"], default: ["mặc định", "info"] };
 type DemoSummary = { stories: number; news: number; sources: number; channels: number; essays: number; cost_rows: number;
   running_stories: number; has_files: boolean; total: number };

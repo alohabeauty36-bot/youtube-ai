@@ -46,6 +46,7 @@ GROUPS = {
     "ref": "Kênh mẫu (học từ kênh nhiều view)",
     "editorial": "Biên tập & thời lượng",
     "render": "Dựng video & job",
+    "director": "Đạo diễn dựng phim (bộ công cụ mã nguồn mở)",
     "security": "Bảo mật dashboard",
 }
 
@@ -290,6 +291,46 @@ FIELDS: list[ConfigField] = [
                 "karaoke (mặc định): chữ đậm viền đen, từng từ chuyển trắng → vàng theo giọng đọc, hiện/ẩn mờ nhẹ. "
                 "classic: hộp nền tối, chữ trắng."),
     ConfigField("job_concurrency", "Số job chạy song song", "render", "int", restart=True),
+    ConfigField("director_best_moment", "Chọn khoảnh khắc đẹp nhất của mỗi clip", "director", "bool",
+                help="PySceneDetect + OpenCV \"xem\" từng clip tư liệu: tìm vết cắt bên trong clip, đo độ nét, độ sáng, chuyển động, "
+                     "rồi lấy đoạn đẹp nhất cho cảnh — không cắt ngang vết cắt của clip gốc, tránh đoạn fade đen, mờ hay rung. "
+                     "Dùng lại clip thì lấy đoạn khác chưa dùng. Tắt = lấy đoạn theo công thức như trước."),
+    ConfigField("semantic_match", "Chấm hình khớp nghĩa lời đọc (OpenCLIP)", "director", "select", ("auto", "tat"),
+                "AI nhìn từng khung hình tư liệu và chấm mức khớp với mô tả cảnh của Phòng Đạo diễn → chọn tư liệu và đoạn khớp "
+                "nhất (không chỉ dựa vào tag người đăng gõ). auto: dùng khi đã cài phần AI (python run.py --with-director-ai, "
+                "Windows: start-dao-dien-ai.bat); lần đầu tải model ~600 MB. tat: không dùng."),
+    ConfigField("semantic_model", "Model OpenCLIP", "director", "text", placeholder="ViT-B-32/laion2b_s34b_b79k",
+                help="Dạng <kiến trúc>/<bộ trọng số> của open_clip. Mặc định ViT-B-32/laion2b_s34b_b79k (MIT, chạy CPU)."),
+    ConfigField("shot_grammar", "Ngữ pháp cảnh quay (cỡ cảnh + chuyển động máy)", "director", "bool",
+                help="Phòng Đạo diễn gắn cỡ cảnh (toàn / trung / cận / chi tiết / flycam), đầu đoạn văn mở bằng cảnh toàn. Ảnh tĩnh: "
+                     "cảnh toàn lia chậm, cảnh cận đẩy máy vào; không cắt giữa hai chuyển động ngược chiều; giữ một hướng lia trong "
+                     "một đoạn. Clip đứng im được đẩy máy chậm cho hình luôn \"thở\"."),
+    ConfigField("cut_on_beat", "Cắt trước câu + cắt theo nhịp nhạc", "director", "bool",
+                help="Hình đổi ~0,12 giây trước khi câu mới bắt đầu (trong khoảng lặng giữa hai câu); có nhạc nền thì điểm cắt "
+                     "được kéo về phách nhạc gần nhất. Luôn giữ cảnh 3–9 giây."),
+    ConfigField("color_look", "Tông màu (look) của video", "director", "select",
+                ("dien_anh", "am_ap", "lanh_cong_nghe", "tin_tuc", "tu_nhien", "tat"),
+                "Clip từ nhiều nguồn được đồng bộ độ sáng/độ tươi rồi phủ chung một LUT 3D: dien_anh (mặc định) = bóng đổ xanh "
+                "ngọc + ánh sáng cam ấm kiểu phim; am_ap = phim tài liệu nắng vàng; lanh_cong_nghe = xanh lạnh tương phản cao; "
+                "tin_tuc = trung tính rõ nét; tu_nhien = chỉ đồng bộ, không phủ look; tat = như trước. Chữ và slide giữ màu gốc."),
+    ConfigField("color_look_strength", "Độ đậm của look (0–1)", "director", "float", help="Mặc định 0,6. 1 = đậm nhất."),
+    ConfigField("color_lut_file", "LUT riêng (.cube trong media_library/luts/)", "director", "text", placeholder="vd: my_film.cube",
+                help="Chép file LUT .cube (nhiều gói LUT miễn phí trên mạng) vào media_library/luts/ rồi ghi tên file ở đây — app dùng "
+                     "LUT này thay cho look ở trên."),
+    ConfigField("color_vignette", "Tối nhẹ 4 góc (vignette)", "director", "bool"),
+    ConfigField("film_grain", "Hạt phim (film grain)", "director", "bool", help="Tăng cảm giác phim nhựa; file video nặng hơn một chút."),
+    ConfigField("voice_polish", "Làm đẹp giọng đọc", "director", "bool",
+                help="Lọc ù, bớt đục, sáng rõ, giảm xì \"s\", nén nhẹ cho câu to câu nhỏ đều nhau (FFmpeg)."),
+    ConfigField("loudness_target", "Độ to chuẩn (LUFS)", "director", "float",
+                help="Mặc định -14 LUFS, đỉnh thật ≤ -1,5 dBTP — chuẩn phát của YouTube (đo 2 lượt EBU R128). 0 = không chuẩn hoá."),
+    ConfigField("word_align", "Phụ đề khớp từng từ (stable-ts)", "director", "select", ("auto", "tat"),
+                "Căn chữ kịch bản vào giọng đọc thật → karaoke sáng đúng lúc từng từ được đọc. auto: dùng khi đã cài phần AI; "
+                "lần đầu tải model nhận giọng (base ~150 MB). Lỗi hoặc lệch nhiều thì tự dùng cách ước lượng cũ."),
+    ConfigField("word_align_model", "Model căn từ", "director", "select", ("tiny", "base", "small"),
+                "tiny nhanh nhất, small chính xác nhất (chậm hơn ~3 lần). Mặc định base."),
+    ConfigField("timeline_export", "Xuất timeline cho DaVinci Resolve (.otio)", "director", "bool",
+                help="Mỗi bản dựng kèm file timeline.otio: tư liệu gốc đúng đoạn đã chọn, lớp chữ, cảnh đã dựng, giọng, nhạc, "
+                     "hiệu ứng, marker chương. Mở trong DaVinci Resolve miễn phí (File → Import → Timeline) để sửa tay."),
     ConfigField("admin_token", "Mật khẩu chủ kênh (ADMIN_TOKEN)", "security", "secret",
                 help="Bắt buộc khi truy cập từ máy khác. Trên chính máy chạy ứng dụng (127.0.0.1) không cần nhập."),
     ConfigField("editor_token", "Mật khẩu biên tập viên (không được upload)", "security", "secret"),

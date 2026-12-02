@@ -128,6 +128,7 @@ class ShotLLM(BaseModel):
     overlay_vi: str = ""
     image_prompt_en: str = ""
     claim_id: str | None = None
+    shot: str = ""             # cỡ cảnh: wide | medium | close | detail | aerial (director/grammar.py)
     slide: dict | None = None  # chỉ video kiểu giải thích (media/explainer.py)
     cartoon: bool = False      # kiểu giải thích: cảnh vẽ tranh hoạt hình chibi
 
@@ -139,8 +140,11 @@ class ShotPlanLLM(BaseModel):
 SYSTEM = """Bạn là ĐẠO DIỄN HÌNH ẢNH cho video YouTube bình luận tin xe điện tiếng Việt (dài, giọng đọc AI).
 Với mỗi cảnh (đoạn lời đọc 3–9 giây), chọn hình ảnh minh họa có thật trong kho video/ảnh miễn phí (Pixabay, Pexels, Wikimedia).
 
-Trả về DUY NHẤT JSON: {"shots": [{"idx": 0, "kind": "broll|keypoint|question|stat", "query_en": "...", "overlay_vi": "...",
-"image_prompt_en": "...", "claim_id": null}]}, đủ MỌI idx được cho.
+Trả về DUY NHẤT JSON: {"shots": [{"idx": 0, "kind": "broll|keypoint|question|stat", "shot": "wide|medium|close|detail|aerial",
+"query_en": "...", "overlay_vi": "...", "image_prompt_en": "...", "claim_id": null}]}, đủ MỌI idx được cho.
+- shot (NGỮ PHÁP CẢNH QUAY như đạo diễn thật): cảnh đầu mỗi ý/đoạn mới = wide hoặc aerial (thiết lập bối cảnh), rồi đi dần
+  vào medium → close/detail khi lời đọc nói tới chi tiết; KHÔNG để 2 cảnh liền nhau cùng cỡ cảnh trên cùng chủ thể (cắt nhảy).
+  Ghi cỡ cảnh vào query_en khi hợp lý ("aerial view of ...", "close up of ...", "wide shot ...").
 - query_en: 2–5 từ tiếng Anh, mô tả cảnh quay CỤ THỂ, quay được (vd "ev charging station night", "hand holding smartphone
   app", "car dealership showroom"). Không tên thương hiệu, không người nổi tiếng, không chữ. Cảnh liền nhau không trùng query.
   ĐÚNG CHỦ ĐỀ: hình phải minh họa đúng thứ lời đọc đang nói. Có `main_visual_subject` (chủ đề video nói nhiều nhất, vd. ô tô)
@@ -250,6 +254,8 @@ def validate_llm_plan(raw: dict, scenes: list[dict], stat_claims: dict[str, dict
             ip = ""
         row = {"idx": sc["idx"], "kind": kind, "query_en": q, "overlay_vi": ov, "claim_id": claim, "source": "llm",
                "image_prompt_en": ip}
+        if (s.shot or "").strip().lower() in ("wide", "medium", "close", "detail", "aerial"):
+            row["shot"] = s.shot.strip().lower()
         if s.cartoon and ip:
             row["cartoon"] = True
         if s.slide:
@@ -305,7 +311,7 @@ def plan_shots(scenes: list[dict], *, claims: list[dict], claim_map: list[dict],
         try:
             res, _usage = brain.ask(Task("dao_dien", system, user,
                                          lambda raw, part=part: validate_llm_plan(raw, part, stat_claims, main), None,
-                                         query=title, story_id=story_id, max_tokens=min(16000, 1200 + 210 * len(part))))
+                                         query=title, story_id=story_id, max_tokens=min(16000, 1200 + 225 * len(part))))
         except Exception as e:  # noqa: BLE001 — lô này dùng từ điển; hết tiền / thiếu khoá → các lô sau cũng dùng từ điển
             log.info("Phòng Đạo diễn lô %d/%d dùng từ điển thay Claude: %s", k + 1, n_parts, e)
             res = heuristic_plan(part, stat_claims, main)

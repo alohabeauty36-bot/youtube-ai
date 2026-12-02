@@ -11,6 +11,7 @@ Tuỳ chọn:
   --host 127.0.0.1    địa chỉ nghe. Mặc định chỉ máy này truy cập được (không cần mật khẩu).
                       Dùng 0.0.0.0 để mở cho máy khác trong mạng — khi đó BẮT BUỘC đặt mật khẩu chủ kênh.
   --with-tts          cài thêm VieNeu-TTS (giọng đọc thật, chạy CPU)
+  --with-director-ai  cài phần AI của bộ Đạo diễn: OpenCLIP (hình khớp nghĩa) + stable-ts (phụ đề từng từ)
   --build-web         build lại giao diện web từ frontend/ (cần Node.js)
   --no-browser        không tự mở trình duyệt
   --reinstall         cài lại thư viện
@@ -110,7 +111,8 @@ def ensure_venv(args: argparse.Namespace) -> None:
 
 
 def ensure_packages(args: argparse.Namespace) -> None:
-    extra = "[tts]" if args.with_tts else ""
+    extras = [x for x, on in (("tts", args.with_tts), ("director-ai", args.with_director_ai)) if on]
+    extra = f"[{','.join(extras)}]" if extras else ""
     sig = hashlib.sha256(((BACKEND / "pyproject.toml").read_bytes() + extra.encode())).hexdigest()
     marker = VENV / ".evcs_installed"
     installed = marker.read_text().split() if marker.exists() else []
@@ -213,6 +215,7 @@ def main() -> None:
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8010)
     ap.add_argument("--with-tts", action="store_true")
+    ap.add_argument("--with-director-ai", action="store_true")
     ap.add_argument("--build-web", action="store_true")
     ap.add_argument("--no-browser", action="store_true")
     ap.add_argument("--reinstall", action="store_true")
