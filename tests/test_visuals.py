@@ -173,3 +173,43 @@ def test_wikimedia_skips_portrait_and_svg():
     c = httpx.Client(transport=httpx.MockTransport(lambda req: httpx.Response(200, json={"query": {"pages": pages}})))
     found = WikimediaFinder("ua", client=c).search("ev", limit=5)
     assert [f.source_url for f in found] == ["https://commons/4"]
+
+
+def test_long_script_is_planned_in_chunks():
+    """Video 15–20 phút (~190 cảnh): Phòng Đạo diễn lập kế hoạch theo lô ≤ CHUNK cảnh, không một lần gọi bị cắt."""
+    import json as _json
+
+    from ev_studio.errors import RetryableError
+
+    scenes = [{"idx": i, "text": f"Xe điện cỡ nhỏ chạy trong phố, cảnh {i}.", "start": 5.5 * i, "end": 5.5 * (i + 1)}
+              for i in range(190)]
+
+    class Brain:
+        def __init__(self, fail_part=None, budget_from=None):
+            self.calls, self.fail_part, self.budget_from = [], fail_part, budget_from
+
+        def ask(self, task):
+            u = _json.loads(task.user)
+            self.calls.append(u)
+            k = len(self.calls)
+            if self.budget_from and k >= self.budget_from:
+                raise type("BudgetExceeded", (Exception,), {})("hết ngân sách")
+            if k == self.fail_part:
+                raise RetryableError("Claude bị cắt do max_tokens")
+            assert task.max_tokens <= 16000 and len(u["scenes"]) <= shotplan.CHUNK
+            shots = [{"idx": sc["idx"], "kind": "broll", "query_en": f"electric car street view {sc['idx'] % 50}",
+                      "overlay_vi": "Xe điện trong phố"} for sc in u["scenes"]]
+            return task.validate({"shots": shots}), {}
+
+    b = Brain()
+    plan = shotplan.plan_shots(scenes, claims=[], claim_map=[], title="t", pillar="P1", brain=b)
+    assert len(b.calls) == 6 and len(plan) == 190 and [p["idx"] for p in plan] == list(range(190))
+    assert all(p["source"] == "llm" for p in plan)
+    assert b.calls[0]["part"] == "1/6" and not b.calls[0]["queries_used_earlier"] and b.calls[1]["queries_used_earlier"]
+    b2 = Brain(fail_part=2)  # một lô lỗi → chỉ lô đó dùng từ điển
+    plan2 = shotplan.plan_shots(scenes, claims=[], claim_map=[], title="t", pillar="P1", brain=b2)
+    src = [p["source"] for p in plan2]
+    assert src[:36] == ["llm"] * 36 and set(src[36:72]) == {"heuristic"} and src[72] == "llm" and len(b2.calls) == 6
+    b3 = Brain(budget_from=3)  # hết tiền → các lô sau không gọi nữa
+    plan3 = shotplan.plan_shots(scenes, claims=[], claim_map=[], title="t", pillar="P1", brain=b3)
+    assert len(b3.calls) == 3 and len(plan3) == 190 and plan3[-1]["source"] == "heuristic"

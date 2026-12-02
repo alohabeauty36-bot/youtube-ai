@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 from typing import Any
 
@@ -117,6 +118,9 @@ GENERIC = ["electric car driving road", "electric car charging cable", "modern c
            "city street cars night", "electric suv exterior", "hand plugging ev charger", "car driving countryside road"]
 
 
+CHUNK = 36  # số cảnh mỗi lần gọi Phòng Đạo diễn (~6.000 token đầu ra)
+
+
 class ShotLLM(BaseModel):
     idx: int
     kind: str = "broll"
@@ -149,7 +153,9 @@ Trả về DUY NHẤT JSON: {"shots": [{"idx": 0, "kind": "broll|keypoint|questi
 - overlay_vi: 3–9 từ tiếng Việt có dấu, tóm ý chính của cảnh, KHÔNG thêm số liệu hay dữ kiện không có trong lời đọc.
 - image_prompt_en: 12–30 từ tiếng Anh mô tả một bức ảnh minh họa chung (dùng khi kho video không có cảnh phù hợp):
   bối cảnh, ánh sáng, góc máy. KHÔNG thương hiệu, KHÔNG mẫu xe cụ thể, KHÔNG người có thể nhận ra, KHÔNG chữ/số.
-Không bịa số. Không chèn lời bình ngoài nội dung lời đọc."""
+Không bịa số. Không chèn lời bình ngoài nội dung lời đọc.
+Kịch bản dài được gửi thành nhiều phần ("part": "2/5"): chỉ trả các cảnh của phần này (đủ mọi idx được cho); KHÔNG dùng lại
+query_en có trong "queries_used_earlier" (hình phần trước đã dùng) trừ khi bắt buộc."""
 
 
 def _clean(s: str) -> str:
@@ -279,15 +285,32 @@ def plan_shots(scenes: list[dict], *, claims: list[dict], claim_map: list[dict],
 
         system = SYSTEM + LLM_NOTE + CARTOON_NOTE
         extra = {"icons_available": {k: v[3] for k, v in ICONS.items()}}
-    user = json.dumps({"title": title, "pillar": pillar, **subject, **extra,
-                       "claims": [{"claim_id": k, "text": v["text"], "value": v.get("value"), "unit": v.get("unit")}
-                                  for k, v in stat_claims.items()],
-                       "scenes": [{"idx": s["idx"], "seconds": round(s["end"] - s["start"], 1), "narration": s["text"]}
-                                  for s in scenes]}, ensure_ascii=False)
-    try:
-        res, _usage = brain.ask(Task("dao_dien", system, user, lambda raw: validate_llm_plan(raw, scenes, stat_claims, main),
-                                     None, query=title, story_id=story_id, max_tokens=9000))
-        return diversify_queries(res)
-    except Exception as e:  # noqa: BLE001 — hết ngân sách / lỗi mạng / sai schema: vẫn dựng được bằng từ điển
-        log.info("Phòng Đạo diễn dùng từ điển thay Claude: %s", e)
-        return diversify_queries(heuristic_plan(scenes, stat_claims, main))
+    claims_in = [{"claim_id": k, "text": v["text"], "value": v.get("value"), "unit": v.get("unit")} for k, v in stat_claims.items()]
+    # Video 15–20 phút có ~190 cảnh × ~160 token mỗi cảnh ≈ 30.000 token đầu ra — một lần gọi sẽ bị cắt (max_tokens) mà vẫn
+    # tính tiền rồi rơi về từ điển. → Lập kế hoạch theo LÔ CHUNK cảnh; lô sau biết các từ khoá đã dùng để không lặp hình.
+    out: list[dict] = []
+    used: list[str] = []
+    n_parts = max(1, math.ceil(len(scenes) / CHUNK))
+    stop = None
+    for k in range(n_parts):
+        part = scenes[k * CHUNK:(k + 1) * CHUNK]
+        if stop is not None:
+            out += heuristic_plan(part, stat_claims, main)
+            continue
+        user = json.dumps({"title": title, "pillar": pillar, **subject, **extra, "claims": claims_in,
+                           "part": f"{k + 1}/{n_parts}" if n_parts > 1 else None,
+                           "queries_used_earlier": list(dict.fromkeys(used))[-80:] if used else None,
+                           "scenes": [{"idx": s_["idx"], "seconds": round(s_["end"] - s_["start"], 1), "narration": s_["text"]}
+                                      for s_ in part]}, ensure_ascii=False)
+        try:
+            res, _usage = brain.ask(Task("dao_dien", system, user,
+                                         lambda raw, part=part: validate_llm_plan(raw, part, stat_claims, main), None,
+                                         query=title, story_id=story_id, max_tokens=min(16000, 1200 + 210 * len(part))))
+        except Exception as e:  # noqa: BLE001 — lô này dùng từ điển; hết tiền / thiếu khoá → các lô sau cũng dùng từ điển
+            log.info("Phòng Đạo diễn lô %d/%d dùng từ điển thay Claude: %s", k + 1, n_parts, e)
+            res = heuristic_plan(part, stat_claims, main)
+            if type(e).__name__ in ("BudgetExceeded", "BlockedByCredentials", "GateBlocked"):
+                stop = e
+        out += res
+        used += [r["query_en"] for r in res]
+    return diversify_queries(out)
