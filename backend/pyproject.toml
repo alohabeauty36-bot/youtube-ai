@@ -19,8 +19,9 @@ dependencies = [
 
 [project.optional-dependencies]
 tts = ["vieneu==3.8.5"]
-# huấn luyện giọng riêng (LoRA, trang Giọng riêng): PyTorch CUDA cài trước bằng `python run.py --with-voice-train`
-voice-train = ["vieneu[cuda,finetune]==3.8.5"]
+# huấn luyện giọng riêng (LoRA, trang Giọng riêng): PyTorch CUDA cài trước bằng `python run.py --with-voice-train`.
+# Không dùng vieneu[cuda] vì extra đó ghim torch==2.8.0 (không có bản cho Python 3.14).
+voice-train = ["vieneu[finetune]==3.8.5"]
 # phần AI của bộ Đạo diễn (chạy CPU, tải ~1 GB lần đầu): chấm hình khớp nghĩa (OpenCLIP) + phụ đề khớp từng từ (stable-ts)
 director-ai = ["open_clip_torch>=2.24", "stable-ts>=2.17", "faster-whisper>=1.0", "librosa>=0.10"]
 dev = ["pytest>=8", "ruff>=0.5", "opentimelineio>=0.17; python_version < '3.14'"]  # OTIO: chỉ để test đọc lại file .otio

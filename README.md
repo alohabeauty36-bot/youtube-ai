@@ -195,8 +195,9 @@ tag `v3.8.6`). Khác clone nhanh từ vài giây audio: LoRA học từ 10–30 
 
 **Cần có:** card **NVIDIA ~6 GB VRAM** để huấn luyện (thu giọng thì máy nào cũng được), Internet lần đầu (PyTorch CUDA ~2–3 GB,
 bộ công cụ VieNeu vài MB, model gốc từ Hugging Face). Cài: Windows bấm đúp **`start-huan-luyen-giong.bat`**; macOS/Linux
-`python run.py --with-voice-train` (cài PyTorch 2.8 cu128 trước, rồi `vieneu[cuda,finetune]==3.8.5`; đã có PyTorch bản CPU thì tự cài lại bản CUDA).
-Nên dùng Python 3.12/3.13 (PyTorch 2.8 có thể chưa có bản cho 3.14).
+`python run.py --with-voice-train` (cài PyTorch CUDA 12.8 trước, rồi `vieneu[finetune]==3.8.5`; đã có PyTorch bản CPU thì tự cài lại bản CUDA).
+Máy **không có card NVIDIA** thì bước này tự bỏ qua, ứng dụng vẫn chạy và vẫn thu giọng được. Cài bộ huấn luyện lỗi cũng chỉ cảnh báo, không chặn
+ứng dụng. Nên dùng Python 3.12/3.13 (Python 3.14 còn mới, có thể chưa có PyTorch CUDA).
 
 **Các bước trong app:**
 1. **Máy của bạn có huấn luyện được không?** — app kiểm tra GPU, VRAM, thư viện; bấm **Tải bộ công cụ huấn luyện** (zip tag `v3.8.6` từ GitHub, mạng chặn file nén thì tự `git clone`).
