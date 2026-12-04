@@ -120,6 +120,8 @@ class Settings(BaseSettings):
     vieneu_http_url: str = "http://localhost:8001"
     vieneu_voice: str = "Quang Sơn"
     vieneu_model_version: str = "vieneu-3.8.5-v3turbo"
+    # Giọng riêng (LoRA đã merge, trang "Giọng riêng"): thư mục model chứa voices_v3_turbo.json. Trống = model gốc.
+    vieneu_custom_model: str = ""
 
     # --- media ---
     # analysis: bài phân tích tin đã đăng (tin mới có 1 báo đưa vẫn làm được, phải ghi "theo <báo>"); strict: chỉ claim đã xác minh

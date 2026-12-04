@@ -11,6 +11,7 @@ Tuỳ chọn:
   --host 127.0.0.1    địa chỉ nghe. Mặc định chỉ máy này truy cập được (không cần mật khẩu).
                       Dùng 0.0.0.0 để mở cho máy khác trong mạng — khi đó BẮT BUỘC đặt mật khẩu chủ kênh.
   --with-tts          cài thêm VieNeu-TTS (giọng đọc thật, chạy CPU)
+  --with-voice-train  cài thêm bộ huấn luyện GIỌNG RIÊNG (LoRA VieNeu: PyTorch CUDA, peft…). Cần card NVIDIA ~6 GB VRAM
   --with-director-ai  cài phần AI của bộ Đạo diễn: OpenCLIP (hình khớp nghĩa) + stable-ts (phụ đề từng từ)
   --build-web         build lại giao diện web từ frontend/ (cần Node.js)
   --no-browser        không tự mở trình duyệt
@@ -110,8 +111,12 @@ def ensure_venv(args: argparse.Namespace) -> None:
     os.execv(cmd[0], cmd)
 
 
+TORCH_CUDA = ["torch==2.8.0", "torchaudio==2.8.0", "--index-url", "https://download.pytorch.org/whl/cu128"]  # theo README VieNeu
+
+
 def ensure_packages(args: argparse.Namespace) -> None:
-    extras = [x for x, on in (("tts", args.with_tts), ("director-ai", args.with_director_ai)) if on]
+    with_tts = args.with_tts or args.with_voice_train  # huấn luyện giọng riêng cần cả VieNeu để đọc
+    extras = [x for x, on in (("tts", with_tts), ("voice-train", args.with_voice_train), ("director-ai", args.with_director_ai)) if on]
     extra = f"[{','.join(extras)}]" if extras else ""
     sig = hashlib.sha256(((BACKEND / "pyproject.toml").read_bytes() + extra.encode())).hexdigest()
     marker = VENV / ".evcs_installed"
@@ -120,9 +125,29 @@ def ensure_packages(args: argparse.Namespace) -> None:
         return
     say("Cài thư viện (chỉ lần đầu hoặc khi có cập nhật, mất vài phút)…")
     subprocess.check_call([str(venv_python()), "-m", "pip", "install", "--disable-pip-version-check", "-q", "--upgrade", "pip"])
+    if args.with_voice_train:
+        install_torch_cuda(args)
     subprocess.check_call([str(venv_python()), "-m", "pip", "install", "--disable-pip-version-check", "-q", "-e", f"{BACKEND}{extra}"])
     keep = [x for x in installed if x != sig][-3:]
     marker.write_text(" ".join(keep + [sig]))
+
+
+def install_torch_cuda(args: argparse.Namespace) -> None:
+    """PyTorch bản CUDA cho huấn luyện giọng riêng. pip mặc định cài bản CPU trên Windows → phải chỉ định index cu128."""
+    say("Bộ huấn luyện giọng riêng: cài PyTorch (~2–3 GB, lần đầu mất 5–20 phút)…")
+    if sys.version_info >= (3, 14):
+        say("⚠️  Python 3.14 có thể chưa có PyTorch 2.8 CUDA. Nếu bước này lỗi, cài Python 3.12 hoặc 3.13, xoá thư mục .venv rồi chạy lại.")
+    if platform.system() == "Darwin" or not shutil.which("nvidia-smi"):
+        say("⚠️  Không thấy card NVIDIA (lệnh nvidia-smi). Huấn luyện LoRA cần GPU NVIDIA ~6 GB VRAM: máy này vẫn thu được dữ liệu")
+        say("    giọng, nhưng phải mang thư mục data/voice_lora sang máy có GPU để huấn luyện. Bỏ qua bước cài PyTorch CUDA.")
+        return
+    cmd = [str(venv_python()), "-m", "pip", "install", "--disable-pip-version-check", "-q", *TORCH_CUDA]
+    # đã có torch bản CPU (vd. do --with-director-ai) → pip coi "torch==2.8.0" là đủ, nên phải ép cài lại bản CUDA
+    cpu_torch = subprocess.call([str(venv_python()), "-c", "import sys, torch; sys.exit(0 if torch.version.cuda else 3)"],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 3
+    if args.reinstall or cpu_torch:
+        cmd.insert(4, "--force-reinstall")
+    subprocess.check_call(cmd)
 
 
 def ensure_ffmpeg() -> None:
@@ -215,6 +240,7 @@ def main() -> None:
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8010)
     ap.add_argument("--with-tts", action="store_true")
+    ap.add_argument("--with-voice-train", action="store_true")
     ap.add_argument("--with-director-ai", action="store_true")
     ap.add_argument("--build-web", action="store_true")
     ap.add_argument("--no-browser", action="store_true")
