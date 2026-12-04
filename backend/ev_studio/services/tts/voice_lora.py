@@ -502,7 +502,7 @@ def environment(force: bool = False) -> dict:
     if info.get("cuda") and not info.get("bf16"):
         notes.append("GPU không hỗ trợ bf16 — huấn luyện ở fp32 (chậm hơn, tốn VRAM hơn).")
     if sys.version_info >= (3, 14):
-        notes.append("Python 3.14 có thể chưa có bản PyTorch 2.8 CUDA. Nếu cài lỗi, dùng Python 3.12 hoặc 3.13.")
+        notes.append("Python 3.14 còn mới, có thể chưa có PyTorch CUDA. Nếu cài lỗi, dùng Python 3.12 hoặc 3.13.")
     if not toolkit_ready():
         problems.append("Chưa có bộ công cụ huấn luyện VieNeu — bấm 'Tải bộ công cụ' (cần Internet, vài MB).")
     if not shutil.which("ffmpeg"):

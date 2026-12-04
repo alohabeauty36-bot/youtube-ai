@@ -111,43 +111,60 @@ def ensure_venv(args: argparse.Namespace) -> None:
     os.execv(cmd[0], cmd)
 
 
-TORCH_CUDA = ["torch==2.8.0", "torchaudio==2.8.0", "--index-url", "https://download.pytorch.org/whl/cu128"]  # theo README VieNeu
+TORCH_CUDA_INDEX = "https://download.pytorch.org/whl/cu128"  # bản CUDA 12.8; KHÔNG ghim phiên bản để Python 3.13/3.14 đều có bản hợp
+
+
+def pip(*a: str) -> list[str]:
+    return [str(venv_python()), "-m", "pip", "install", "--disable-pip-version-check", "-q", *a]
 
 
 def ensure_packages(args: argparse.Namespace) -> None:
-    with_tts = args.with_tts or args.with_voice_train  # huấn luyện giọng riêng cần cả VieNeu để đọc
-    extras = [x for x, on in (("tts", with_tts), ("voice-train", args.with_voice_train), ("director-ai", args.with_director_ai)) if on]
+    with_tts = args.with_tts or args.with_voice_train  # giọng riêng cần cả VieNeu để đọc
+    extras = [x for x, on in (("tts", with_tts), ("director-ai", args.with_director_ai)) if on]
     extra = f"[{','.join(extras)}]" if extras else ""
     sig = hashlib.sha256(((BACKEND / "pyproject.toml").read_bytes() + extra.encode())).hexdigest()
     marker = VENV / ".evcs_installed"
     installed = marker.read_text().split() if marker.exists() else []
+    if args.reinstall or sig not in installed:
+        say("Cài thư viện (chỉ lần đầu hoặc khi có cập nhật, mất vài phút)…")
+        subprocess.check_call(pip("--upgrade", "pip"))
+        subprocess.check_call(pip("-e", f"{BACKEND}{extra}"))
+        installed = [x for x in installed if x != sig][-3:] + [sig]
+        marker.write_text(" ".join(installed))
+    if args.with_voice_train:
+        ensure_voice_train(args, marker)
+
+
+def ensure_voice_train(args: argparse.Namespace, marker: Path) -> None:
+    """Bộ huấn luyện giọng riêng (PyTorch CUDA + peft…). Phần THÊM: lỗi ở đây chỉ cảnh báo, ứng dụng vẫn chạy."""
+    sig = "vt-" + hashlib.sha256((BACKEND / "pyproject.toml").read_bytes() + sys.version.encode()).hexdigest()[:24]
+    installed = marker.read_text().split() if marker.exists() else []
     if not args.reinstall and sig in installed:
         return
-    say("Cài thư viện (chỉ lần đầu hoặc khi có cập nhật, mất vài phút)…")
-    subprocess.check_call([str(venv_python()), "-m", "pip", "install", "--disable-pip-version-check", "-q", "--upgrade", "pip"])
-    if args.with_voice_train:
-        install_torch_cuda(args)
-    subprocess.check_call([str(venv_python()), "-m", "pip", "install", "--disable-pip-version-check", "-q", "-e", f"{BACKEND}{extra}"])
-    keep = [x for x in installed if x != sig][-3:]
-    marker.write_text(" ".join(keep + [sig]))
-
-
-def install_torch_cuda(args: argparse.Namespace) -> None:
-    """PyTorch bản CUDA cho huấn luyện giọng riêng. pip mặc định cài bản CPU trên Windows → phải chỉ định index cu128."""
-    say("Bộ huấn luyện giọng riêng: cài PyTorch (~2–3 GB, lần đầu mất 5–20 phút)…")
-    if sys.version_info >= (3, 14):
-        say("⚠️  Python 3.14 có thể chưa có PyTorch 2.8 CUDA. Nếu bước này lỗi, cài Python 3.12 hoặc 3.13, xoá thư mục .venv rồi chạy lại.")
     if platform.system() == "Darwin" or not shutil.which("nvidia-smi"):
-        say("⚠️  Không thấy card NVIDIA (lệnh nvidia-smi). Huấn luyện LoRA cần GPU NVIDIA ~6 GB VRAM: máy này vẫn thu được dữ liệu")
-        say("    giọng, nhưng phải mang thư mục data/voice_lora sang máy có GPU để huấn luyện. Bỏ qua bước cài PyTorch CUDA.")
+        say("ℹ️  Không thấy card NVIDIA (lệnh nvidia-smi) → bỏ qua bộ huấn luyện giọng riêng (cần GPU NVIDIA ~6 GB VRAM).")
+        say("    Ứng dụng vẫn chạy bình thường và vẫn THU GIỌNG được ở trang 🎙️ Giọng riêng; huấn luyện trên máy có card NVIDIA")
+        say("    (chép thư mục data/voice_lora sang đó).")
         return
-    cmd = [str(venv_python()), "-m", "pip", "install", "--disable-pip-version-check", "-q", *TORCH_CUDA]
-    # đã có torch bản CPU (vd. do --with-director-ai) → pip coi "torch==2.8.0" là đủ, nên phải ép cài lại bản CUDA
-    cpu_torch = subprocess.call([str(venv_python()), "-c", "import sys, torch; sys.exit(0 if torch.version.cuda else 3)"],
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 3
-    if args.reinstall or cpu_torch:
-        cmd.insert(4, "--force-reinstall")
-    subprocess.check_call(cmd)
+    say("Bộ huấn luyện giọng riêng: cài PyTorch CUDA (~2–3 GB, lần đầu mất 5–20 phút)…")
+    try:
+        cmd = pip("torch", "torchaudio", "--index-url", TORCH_CUDA_INDEX)
+        # đã có torch bản CPU (vd. do --with-director-ai) → pip coi là đủ, phải ép cài lại bản CUDA
+        cpu_torch = subprocess.call([str(venv_python()), "-c", "import sys, torch; sys.exit(0 if torch.version.cuda else 3)"],
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 3
+        if args.reinstall or cpu_torch:
+            cmd.insert(cmd.index("-q") + 1, "--force-reinstall")
+        subprocess.check_call(cmd)
+        subprocess.check_call(pip("-e", f"{BACKEND}[tts,voice-train]"))
+    except subprocess.CalledProcessError as e:
+        say(f"⚠️  Chưa cài được bộ huấn luyện giọng riêng ({e.returncode}). Ứng dụng vẫn chạy; trang 🎙️ Giọng riêng sẽ báo thiếu gì.")
+        if sys.version_info >= (3, 14):
+            say("    Python 3.14 còn mới, có thể chưa có PyTorch CUDA. Cách chắc ăn: cài Python 3.12 hoặc 3.13, xoá thư mục .venv rồi chạy lại.")
+        else:
+            say("    Kiểm tra mạng rồi chạy lại start-huan-luyen-giong.bat.")
+        return
+    marker.write_text(" ".join([x for x in installed if x != sig][-4:] + [sig]))
+    say("✅ Đã cài bộ huấn luyện giọng riêng.")
 
 
 def ensure_ffmpeg() -> None:
