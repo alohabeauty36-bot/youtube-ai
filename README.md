@@ -23,6 +23,7 @@ python run.py          # Windows: bấm đúp start.bat (hoặc: py run.py) · m
 | Tuỳ chọn | Ý nghĩa |
 |---|---|
 | `--with-tts` | Cài thêm VieNeu-TTS để dùng giọng đọc thật (CPU) |
+| `--with-voice-train` | Cài bộ huấn luyện **giọng riêng** (LoRA VieNeu: PyTorch CUDA, peft…). Cần card NVIDIA ~6 GB VRAM — mục 3f. Windows: bấm đúp `start-huan-luyen-giong.bat` |
 | `--with-director-ai` | Cài phần AI của bộ Đạo diễn dựng phim: OpenCLIP (hình khớp nghĩa) + stable-ts (phụ đề từng từ) — mục 3e |
 | `--port 8020` | Đổi cổng (mặc định 8010) |
 | `--host 0.0.0.0` | Cho máy khác trong mạng truy cập. Khi đó **bắt buộc** đặt mật khẩu chủ kênh |
@@ -62,7 +63,7 @@ Giữ nguyên: cấu hình và key đã nhập, **sổ cái ngân sách** (tiề
 
 **Truy cập:** khi mở trên chính máy chạy ứng dụng (127.0.0.1), bạn không cần mật khẩu. Khi truy cập từ máy khác, ứng dụng yêu cầu mật khẩu chủ kênh hoặc biên tập viên. Nếu ứng dụng nằm sau reverse proxy, các request có header proxy **không** được tin là truy cập cục bộ.
 
-**Dành cho lập trình viên:** `make test` chạy 326 test. `make demo` chạy toàn tuyến DEMO 10 phút. Docker: `docker compose up -d --build` (Postgres + Redis + worker VieNeu), rồi mở http://localhost:8010.
+**Dành cho lập trình viên:** `make test` chạy 335 test. `make demo` chạy toàn tuyến DEMO 10 phút. Docker: `docker compose up -d --build` (Postgres + Redis + worker VieNeu), rồi mở http://localhost:8010.
 
 ### Windows 11
 Nên dùng WSL2 (Ubuntu) với Docker Desktop. Cách native cũng chạy được với Python 3.12, FFmpeg (gyan.dev, có libass) và `pip install vieneu` (CPU/ONNX). GPU CUDA trên Windows cần cài `torch==2.8.0` cu128 trước, theo README của VieNeu.
@@ -188,6 +189,28 @@ nào đã cài). Mọi công cụ có đường lùi: thiếu thư viện / lỗ
   [OpenMontage](https://github.com/calesthio/OpenMontage)) đều dựa trên FFmpeg + phụ đề theo từng từ + tự soát sau khi dựng; app
   dùng cùng hướng nhưng chỉ lấy thư viện giấy phép thoáng (MIT/BSD/Apache) và chạy được trên máy Windows không GPU.
 
+## 3f. 🎙️ Giọng riêng — huấn luyện VieNeu-TTS bằng giọng của bạn (04/12/2026)
+Menu **🎙️ Giọng riêng** dạy VieNeu-TTS v3 Turbo đọc bằng giọng của chủ kênh bằng **LoRA** (theo `finetune/` của repo VieNeu-TTS,
+tag `v3.8.6`). Khác clone nhanh từ vài giây audio: LoRA học từ 10–30 phút giọng nên bám sát chất giọng và cách đọc hơn.
+
+**Cần có:** card **NVIDIA ~6 GB VRAM** để huấn luyện (thu giọng thì máy nào cũng được), Internet lần đầu (PyTorch CUDA ~2–3 GB,
+bộ công cụ VieNeu vài MB, model gốc từ Hugging Face). Cài: Windows bấm đúp **`start-huan-luyen-giong.bat`**; macOS/Linux
+`python run.py --with-voice-train` (cài PyTorch 2.8 cu128 trước, rồi `vieneu[cuda,finetune]==3.8.5`; đã có PyTorch bản CPU thì tự cài lại bản CUDA).
+Nên dùng Python 3.12/3.13 (PyTorch 2.8 có thể chưa có bản cho 3.14).
+
+**Các bước trong app:**
+1. **Máy của bạn có huấn luyện được không?** — app kiểm tra GPU, VRAM, thư viện; bấm **Tải bộ công cụ huấn luyện** (zip tag `v3.8.6` từ GitHub, mạng chặn file nén thì tự `git clone`).
+2. **Tạo giọng** — đặt tên (tên này hiện trong danh sách giọng đọc), giới tính, mô tả, và **bắt buộc tích xác nhận** đây là giọng của bạn hoặc người đọc đã đồng ý (đặc tả mục TTS: không clone giọng người khác).
+3. **Phòng thu** — đọc lần lượt 158 câu mẫu (`configs/voice_script_vi.txt`: câu dẫn chuyện, câu hỏi, số liệu, đơn vị, từ tiếng Anh, sát nội dung kênh). Bấm **Ghi** hoặc phím cách, đọc, bấm **Dừng**: clip tự gửi lên, đổi sang WAV 48 kHz, cắt khoảng lặng và **chấm chất lượng** (độ dài 3–15 giây, im lặng, rè/clipping, ồn nền, tốc độ đọc lạ). Clip đạt → tự sang câu kế; thu lại một câu thì bản cũ bị thay. Có thể dán bài luận cũ để thêm câu đúng văn phong kênh. Trình duyệt tắt khử ồn/tự chỉnh âm lượng khi thu để giữ giọng tự nhiên.
+4. **Đã có file ghi âm?** — tải từng clip kèm lời đọc, hoặc một **.zip** gồm `metadata.csv` (`ten_file.wav|lời đọc`) + audio.
+5. **Huấn luyện LoRA** — cần tối thiểu 40 câu đạt và 5 phút (nên 100–300 câu, 10–30 phút). Chọn mức *Nhanh / Chuẩn / Kỹ / Bám sát chất giọng*. App chạy lần lượt `prepare_dataset.py` → `train_lora.py --merge` → `make_voice.py --default` trong tiến trình riêng (không chặn máy chủ, **Huỷ** được), hiện bước, loss, `acc_cb0`, thời gian còn lại và nhật ký. GPU < 8 GB tự bật gradient checkpointing và giảm batch; GPU không có bf16 thì chạy fp32. Lỗi thường gặp (hết VRAM, thiếu thư viện, không tải được model, `acc_cb0` gần 0 do lời đọc không khớp audio) được giải thích bằng tiếng Việt. Mỗi lúc chỉ huấn luyện một giọng; app tắt giữa chừng thì lượt đó được đánh dấu *bị gián đoạn*.
+6. **Dùng giọng này cho video** — app đặt `vieneu_custom_model` = thư mục model đã merge và giọng mặc định = giọng riêng. Adapter `vieneu_local` nạp `Vieneu(mode="v3turbo", backbone_repo=<model>, backend="pytorch")` (đường ONNX/CPU của VieNeu chỉ có model gốc, nên máy không GPU vẫn đọc được nhưng chậm). Khoá cache TTS đổi theo model → video sau đọc bằng giọng mới, không lấy audio cũ. **Đọc thử** ngay trên trang; **Về giọng có sẵn** để quay lại 25 giọng preset. Chỉ dùng được với cách chạy VieNeu `auto`/`vieneu_local` (server `vieneu_http` riêng chưa hỗ trợ nạp model giọng riêng).
+
+Dữ liệu nằm ở `data/voice_lora/<tên-giọng>/` (`project.json`, `dataset/raw_audio`, `dataset/metadata.csv`, `output/<tên>/merged`, `train.log`);
+bộ công cụ ở `data/tools/VieNeu-TTS-3.8.6/`. Máy thu giọng không có GPU: chép cả thư mục `data/voice_lora/<tên-giọng>` sang máy có GPU đã cài
+app, huấn luyện ở đó, rồi dùng luôn trên máy đó. Video dùng giọng AI vẫn được khai báo *nội dung tổng hợp* khi tải lên theo Thiết lập YouTube.
+Mã: `services/tts/voice_lora.py`, API `/api/voice-lora/*`, trang `frontend/app/giong-rieng`, test `tests/test_voice_lora.py`.
+
 ## 3b. Ngân sách AI và bộ não phòng ban
 
 ### Ban Tài chính — trần chi tiêu cứng
@@ -295,7 +318,7 @@ prompts/pillars/P1|P2|P3.md       hồ sơ trụ cột
 prompts/reference/…               Mục IV nguyên văn (tham khảo văn phong)
 frontend/                         Next.js 15 + TypeScript (xuất tĩnh → backend/ev_studio/web_dist, backend phục vụ)
 migrations/                       Alembic
-tests/                            326 test
+tests/                            335 test
 run.py, start.bat, start.sh       chạy bằng một lệnh
 backend/ev_studio/runtime_config.py  cấu hình API lưu mã hoá trong DB
 backend/ev_studio/agents/            Ban Tài chính (budget, pricing) + bộ não phòng ban (brain, memory, teachers, learning, writer) + Ban Tăng trưởng (growth)
@@ -321,6 +344,7 @@ backend/ev_studio/error_log.py       Nhật ký lỗi: WARNING+ của ev_studio.
 
 ## 6. Giới hạn đã biết (trung thực)
 - Chưa chạy với credential thật (Anthropic, Google OAuth, Telegram, Pixabay, Pexels) và chưa có model weights VieNeu. Các adapter thật đã được viết đúng API và test bằng mock HTTP, nhưng nghiệm thu thật vẫn là **BLOCKED_BY_CREDENTIALS**.
+- Giọng riêng (LoRA): chưa huấn luyện thật ở máy build (không có GPU, không tải được model từ Hugging Face). Đã kiểm tra: tải bộ công cụ VieNeu `v3.8.6` thật, tham số dòng lệnh khớp script gốc, đường dẫn qua được `safe_path` gốc, ghi âm trong trình duyệt (micro giả lập) → chấm clip; toàn bộ luồng prepare → train → make_voice → kích hoạt chạy với script giả lập in đúng định dạng log của VieNeu. Lượt huấn luyện đầu trên máy có GPU nên xem kỹ nhật ký.
 - Phụ đề khớp từng từ (stable-ts) chỉ chạy khi đã cài phần AI của bộ Đạo diễn; chưa thử với giọng VieNeu thật. Không cài thì phụ đề căn theo mốc thời gian thật của từng segment TTS.
 - Chọn khoảnh khắc đẹp nhất / chỉnh màu / chuẩn âm lượng đã test trên clip tổng hợp; chưa chạy với tư liệu Pixabay thật. OpenCLIP chưa chạy thật ở máy build (không tải được model).
 - Chưa có vision tự kiểm tra mẫu xe trong ảnh. Ảnh gắn mẫu xe khác chủ đề tự động bị dán nhãn "minh họa"; ảnh không ghi mẫu xe cũng bị coi là minh họa.

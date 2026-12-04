@@ -65,6 +65,7 @@ export default function Settings() {
       <select value={st.data?.voice || ""} onChange={e => act(() => api("/api/settings", { method: "PATCH", json: { voice: e.target.value } }), st.reload)}>
         {(voices.data?.voices || []).map((v: any) => <option key={v.voice_id} value={v.voice_id}>{v.label}</option>)}</select>
       <p className="small muted">Gợi ý thử “Quang Sơn” rồi so sánh đoạn mẫu 30 giây ở trang Biên tập. Clone giọng chỉ mở khi bạn xác nhận sở hữu/được phép dùng giọng mẫu.</p>
+      <p className="small">Muốn video đọc bằng chính giọng của bạn? Thu giọng và huấn luyện ở trang <a href="/giong-rieng/">🎙️ Giọng riêng</a>.</p>
     </Card>);
 
   const sources = (

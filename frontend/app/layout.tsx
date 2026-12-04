@@ -21,6 +21,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
               <Link href="/bai-luan">📝 Dán bài luận → video</Link>
               <Link href="/claude-web">✍️ Claude web (dán bài)</Link>
               <Link href="/essays">Bài luận</Link>
+              <Link href="/giong-rieng">🎙️ Giọng riêng</Link>
               <Link href="/agents">Bộ não AI & Ngân sách</Link>
               <Link href="/analytics">Phân tích & chi phí</Link>
               <Link href="/errors">Nhật ký lỗi</Link>

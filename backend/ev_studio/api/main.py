@@ -2143,6 +2143,233 @@ def purge_errors(older_than_days: float = Query(0, ge=0), db: Session = Depends(
     return {"deleted": n}
 
 
+# ------------------------------------------------------------------ giọng riêng: huấn luyện LoRA VieNeu (services/tts/voice_lora.py)
+
+def _vl():
+    from ..services.tts import voice_lora
+
+    return voice_lora
+
+
+def _vl_call(fn, *a, **kw):
+    """Lỗi dữ liệu/điều kiện của chủ kênh → 400 kèm lời giải thích tiếng Việt."""
+    try:
+        return fn(*a, **kw)
+    except _vl().VoiceLoraError as e:
+        raise HTTPException(400, str(e))
+
+
+def _vl_clip_url(slug: str, cid: str) -> str:
+    return f"/api/voice-lora/{slug}/clips/{cid}/audio?t={sign_link('media', f'voice-lora/{slug}/{cid}', 6 * 3600)}"
+
+
+def _vl_project(p: dict) -> dict:
+    for c in p.get("clips", []):
+        c["url"] = _vl_clip_url(p["slug"], c["id"])
+    return p
+
+
+async def _vl_upload(request: Request) -> tuple[bytes, str, dict]:
+    form = await request.form()
+    f = form.get("file")
+    if f is None or not hasattr(f, "read"):
+        raise HTTPException(400, "Chưa chọn file")
+    return await f.read(), getattr(f, "filename", "") or "", {k: v for k, v in form.items() if isinstance(v, str)}
+
+
+@app.get("/api/voice-lora")
+def voice_lora_home(actor: Actor = Depends(current_actor)):
+    vl = _vl()
+    return {"projects": vl.list_projects(), "environment": vl.environment(), "consent_text": vl.CONSENT_TEXT,
+            "presets": [{"key": k, **v} for k, v in vl.PRESETS.items()],
+            "limits": {"clip_min_sec": vl.CLIP_MIN_SEC, "clip_max_sec": vl.CLIP_MAX_SEC, "min_clips": vl.MIN_TRAIN_CLIPS,
+                       "min_minutes": vl.MIN_TRAIN_MINUTES, "good_minutes": vl.GOOD_MINUTES},
+            "custom_model": get_settings().vieneu_custom_model or None, "tts_provider": get_settings().tts_provider}
+
+
+@app.get("/api/voice-lora/env")
+def voice_lora_env(force: bool = False, actor: Actor = Depends(current_actor)):
+    return _vl().environment(force=force)
+
+
+@app.post("/api/voice-lora/toolkit")
+def voice_lora_toolkit(actor: Actor = Depends(require_owner)):
+    return {"status": _vl().start_toolkit_download()}
+
+
+class VoiceLoraNew(BaseModel):
+    name: str = Field(..., max_length=60)
+    gender: Literal["", "male", "female"] = ""
+    description: str = Field("", max_length=120)
+    consent: bool = False  # chứng nhận giọng của mình / người đọc đã đồng ý (bắt buộc)
+
+
+@app.post("/api/voice-lora")
+def voice_lora_create(body: VoiceLoraNew, db: Session = Depends(get_db), actor: Actor = Depends(require_owner)):
+    p = _vl_call(_vl().create_project, body.name, body.gender, body.description, body.consent, actor.name)
+    audit(db, actor.name, "voice_lora.create", "voice_lora", p["slug"], consent_attested=True)
+    db.commit()
+    return p
+
+
+@app.post("/api/voice-lora/deactivate")
+def voice_lora_deactivate(db: Session = Depends(get_db), actor: Actor = Depends(require_owner)):
+    try:
+        out = _vl().deactivate(db, actor.name)
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(400, str(e))
+    audit(db, actor.name, "voice_lora.deactivate", "voice_lora", None)
+    db.commit()
+    return out
+
+
+@app.get("/api/voice-lora/test-audio")
+def voice_lora_test_audio(slug: str = Query(...), t: str = Query(...)):
+    if not verify_link("media", f"voice-lora-test/{slug}", t):
+        raise HTTPException(403, "Link hết hạn hoặc không hợp lệ")
+    p = get_settings().artifacts_dir / "_tts_test" / f"voice_lora_{_vl().slugify(slug)}.wav"
+    if not p.exists():
+        raise HTTPException(404, "Chưa có câu đọc thử")
+    return FileResponse(p, media_type="audio/wav", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/voice-lora/{slug}")
+def voice_lora_get(slug: str, actor: Actor = Depends(current_actor)):
+    return _vl_project(_vl_call(_vl().get_project, slug))
+
+
+@app.delete("/api/voice-lora/{slug}")
+def voice_lora_delete(slug: str, db: Session = Depends(get_db), actor: Actor = Depends(require_owner)):
+    _vl_call(_vl().delete_project, slug)
+    audit(db, actor.name, "voice_lora.delete", "voice_lora", slug)
+    db.commit()
+    return {"deleted": slug}
+
+
+@app.get("/api/voice-lora/{slug}/sentences")
+def voice_lora_sentences(slug: str, actor: Actor = Depends(current_actor)):
+    return {"sentences": _vl_call(_vl().sentences, slug)}
+
+
+class VoiceLoraText(BaseModel):
+    text: str = Field(..., max_length=100_000)
+
+
+@app.post("/api/voice-lora/{slug}/sentences")
+def voice_lora_add_sentences(slug: str, body: VoiceLoraText, actor: Actor = Depends(require_owner)):
+    return {"added": _vl_call(_vl().add_sentences, slug, body.text), "sentences": _vl_call(_vl().sentences, slug)}
+
+
+@app.post("/api/voice-lora/{slug}/clips")
+async def voice_lora_add_clip(slug: str, request: Request, actor: Actor = Depends(require_owner)):
+    """Một clip: ghi âm từ trình duyệt (webm/ogg/mp4) hoặc file wav/mp3/m4a/flac + lời đọc đúng từng chữ."""
+    from starlette.concurrency import run_in_threadpool
+
+    raw, fname, form = await _vl_upload(request)
+    clip = await run_in_threadpool(_vl_call, _vl().add_clip, slug, raw, fname, form.get("text", ""),
+                                   form.get("sentence_key") or None, form.get("source") or "upload", form.get("replace_id") or None)
+    clip["url"] = _vl_clip_url(slug, clip["id"])
+    return {"clip": clip, "project": _vl_call(_vl().get_project, slug) | {"clips": None}}
+
+
+@app.patch("/api/voice-lora/{slug}/clips/{cid}")
+def voice_lora_clip_text(slug: str, cid: str, body: VoiceLoraText, actor: Actor = Depends(require_owner)):
+    c = _vl_call(_vl().update_clip_text, slug, cid, body.text)
+    return c | {"url": _vl_clip_url(slug, cid)}
+
+
+@app.delete("/api/voice-lora/{slug}/clips/{cid}")
+def voice_lora_clip_delete(slug: str, cid: str, actor: Actor = Depends(require_owner)):
+    _vl_call(_vl().delete_clip, slug, cid)
+    return {"deleted": cid}
+
+
+@app.get("/api/voice-lora/{slug}/clips/{cid}/audio")
+def voice_lora_clip_audio(slug: str, cid: str, t: str = Query(...)):
+    if not verify_link("media", f"voice-lora/{slug}/{cid}", t):
+        raise HTTPException(403, "Link hết hạn hoặc không hợp lệ")
+    p = _vl_call(_vl().clip_path, slug, cid)
+    if not p.exists():
+        raise HTTPException(404, "Không có file audio")
+    return FileResponse(p, media_type="audio/wav", headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/voice-lora/{slug}/import-zip")
+async def voice_lora_import(slug: str, request: Request, actor: Actor = Depends(require_owner)):
+    from starlette.concurrency import run_in_threadpool
+
+    raw, _, _ = await _vl_upload(request)
+    return await run_in_threadpool(_vl_call, _vl().import_zip, slug, raw)
+
+
+class VoiceLoraTrain(BaseModel):
+    preset: str = "chuan"
+
+
+@app.post("/api/voice-lora/{slug}/train")
+def voice_lora_train(slug: str, body: VoiceLoraTrain = Body(default=VoiceLoraTrain()), db: Session = Depends(get_db),
+                     actor: Actor = Depends(require_owner)):
+    p = _vl_call(_vl().start_training, slug, body.preset)
+    audit(db, actor.name, "voice_lora.train", "voice_lora", slug, preset=body.preset)
+    db.commit()
+    return _vl_project(p)
+
+
+@app.post("/api/voice-lora/{slug}/cancel")
+def voice_lora_cancel(slug: str, actor: Actor = Depends(require_owner)):
+    return _vl_project(_vl_call(_vl().cancel_training, slug))
+
+
+@app.get("/api/voice-lora/{slug}/log")
+def voice_lora_log(slug: str, lines: int = 200, actor: Actor = Depends(current_actor)):
+    return {"log": _vl_call(_vl().read_log, slug, lines)}
+
+
+@app.post("/api/voice-lora/{slug}/activate")
+def voice_lora_activate(slug: str, db: Session = Depends(get_db), actor: Actor = Depends(require_owner)):
+    try:
+        out = _vl().activate(db, slug, actor.name)
+    except ValueError as e:  # VoiceLoraError hoặc cấu hình không hợp lệ
+        db.rollback()
+        raise HTTPException(400, str(e))
+    audit(db, actor.name, "voice_lora.activate", "voice_lora", slug)
+    db.commit()
+    return out
+
+
+class VoiceLoraTest(BaseModel):
+    text: str = Field("Xin chào các bạn, đây là giọng đọc riêng của kênh. Hôm nay chúng ta cùng tìm hiểu chi phí sạc một chiếc "
+                      "xe điện trong một tháng.", max_length=500)
+
+
+@app.post("/api/voice-lora/{slug}/test")
+def voice_lora_test(slug: str, body: VoiceLoraTest = Body(default=VoiceLoraTest()), actor: Actor = Depends(require_owner)):
+    """Đọc thử bằng giọng riêng ĐANG DÙNG (đúng bộ đọc của pipeline video)."""
+    import time as _t
+
+    import numpy as np
+
+    from ..config import reset_settings_cache
+    from ..providers import get_tts
+    from ..services.tts.base import normalize_vi
+    from ..services.tts.pipeline import segment_qc, write_wav
+
+    p = _vl_call(_vl().get_project, slug)
+    if not p["active"]:
+        raise HTTPException(409, "Bấm 'Dùng giọng này' trước, rồi mới đọc thử")
+    reset_settings_cache()
+    tts = get_tts()
+    if tts.name != "vieneu_local":
+        raise HTTPException(409, f"Bộ đọc hiện tại là '{tts.name}' — chọn 'auto' hoặc 'vieneu_local' ở Thiết lập → Giọng đọc VieNeu")
+    t0 = _t.time()
+    audio = np.asarray(tts.synthesize_one(normalize_vi(body.text), p["voice_name"]), dtype=np.float32).reshape(-1)
+    out = get_settings().artifacts_dir / "_tts_test" / f"voice_lora_{slug}.wav"
+    write_wav(out, audio, tts.sample_rate)
+    return {"seconds_to_generate": round(_t.time() - t0, 1), "qc": segment_qc(audio, tts.sample_rate, body.text),
+            "url": f"/api/voice-lora/test-audio?slug={slug}&t={sign_link('media', f'voice-lora-test/{slug}', 3600)}&v={int(t0)}"}
+
+
 # ------------------------------------------------------------------ cấu hình API (trang Thiết lập)
 
 @app.get("/api/config")

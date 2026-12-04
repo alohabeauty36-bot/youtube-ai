@@ -153,6 +153,10 @@ FIELDS: list[ConfigField] = [
     ConfigField("vieneu_voice", "Giọng mặc định", "tts", "text", help="Gợi ý: Quang Sơn, Minh Quân Pro, Thanh Bình…"),
     ConfigField("vieneu_backend", "Backend VieNeu (local)", "tts", "select", ("", "onnx"), "Để trống = tự chọn GPU nếu có; onnx = ép CPU.",
                 restart=True),
+    ConfigField("vieneu_custom_model", "Model giọng riêng (LoRA)", "tts", "text",
+                help="App tự điền khi bấm 'Dùng giọng này' ở trang 🎙️ Giọng riêng. Để trống = dùng model gốc với các giọng có sẵn. "
+                     "Model giọng riêng chạy bằng PyTorch (nhanh khi có GPU NVIDIA), không chạy được ở chế độ onnx.",
+                placeholder="data/voice_lora/<tên>/output/<tên>/merged"),
     ConfigField("google_client_secrets_json", "OAuth client (nội dung client_secret.json)", "youtube", "textarea_secret",
                 help="Google Cloud Console → bật YouTube Data API v3 → Credentials → OAuth client ID loại 'Web application' "
                      "→ thêm Authorized redirect URI hiển thị bên dưới → tải JSON và dán vào đây."),
